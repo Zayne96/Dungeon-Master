@@ -25,7 +25,7 @@ export function App() {
       <div className="shell">
         <header className="topbar">
           <a className="brand" href={href({ name: "home" })}>
-            <img src="/favicon.svg" width={30} height={30} alt="" />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} width={30} height={30} alt="" />
             <span className="display gilt">D&amp;D Digital</span>
           </a>
           <nav className="topnav" aria-label="Main">

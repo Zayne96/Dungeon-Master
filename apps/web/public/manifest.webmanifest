@@ -1,9 +1,9 @@
 {
   "name": "D&D Digital",
   "short_name": "D&D Digital",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#140d08",
   "theme_color": "#140d08",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

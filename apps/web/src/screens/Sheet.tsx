@@ -96,6 +96,7 @@ function SheetView({ c, s }: { c: Character; s: CharacterSheet }) {
       hp: { current: Math.max(0, Math.min(s.maxHp, next.current)), temp: Math.max(0, next.temp) },
     });
   const [delta, setDelta] = useState(5);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const actor = c.id;
   const critRange = c.subclassId === "champion" && c.level >= 3 ? 19 : 20;
 
@@ -178,15 +179,15 @@ function SheetView({ c, s }: { c: Character; s: CharacterSheet }) {
               Export
             </button>
             <button
-              className="btn small ghost on-parchment"
+              className={`btn small ${confirmDelete ? "primary" : "ghost on-parchment"}`}
               onClick={() => {
-                if (window.confirm?.(`Strike ${c.name} from the tome? This cannot be undone.`)) {
-                  deleteCharacter(c.id);
-                  navigate({ name: "home" });
-                }
+                if (!confirmDelete) return setConfirmDelete(true);
+                deleteCharacter(c.id);
+                navigate({ name: "home" });
               }}
+              onBlur={() => setConfirmDelete(false)}
             >
-              Delete
+              {confirmDelete ? "Strike from the tome?" : "Delete"}
             </button>
           </div>
         </header>
