@@ -6,6 +6,8 @@
 import type { Ability, AbilityScores } from "./abilities.js";
 import type { Skill } from "./skills.js";
 import type { DamageType } from "./hitpoints.js";
+import type { Spell } from "./spells.js";
+import type { Monster } from "./monsters.js";
 
 export type Id = string;
 
@@ -149,4 +151,8 @@ export interface Ruleset {
   classes: Record<Id, ClassDef>;
   backgrounds: Record<Id, Background>;
   items: Record<Id, Item>;
+  spells: Record<Id, Spell>;
+  monsters: Record<Id, Monster>;
+  /** Rules text for conditions, keyed by condition name. */
+  conditions: Record<string, string>;
 }

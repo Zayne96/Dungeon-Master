@@ -1,13 +1,14 @@
 /**
  * Event-sourcing primitives. Every state change in a game is an event appended
- * to a log; state is a fold over the log. This enables replay, DM undo, async
- * turns and "the story so far" recaps. M1 only uses roll events; later
- * milestones add more variants to GameEvent.
+ * to a log; state is a fold over the log (see campaign.ts). This enables replay,
+ * DM undo, async turns and "the story so far" recaps.
  */
 import type { RollResult } from "./dice.js";
 import type { D20Roll } from "./checks.js";
+import type { DamageType, Defenses } from "./hitpoints.js";
+import type { Condition } from "./conditions.js";
 
-interface EventBase {
+export interface EventBase {
   id: string;
   at: string;
   /** Who caused it: a character id, "dm", or "system". */
@@ -21,6 +22,8 @@ export interface RollEvent extends EventBase {
   result:
     | { kind: "dice"; roll: RollResult }
     | { kind: "d20"; roll: D20Roll; dc?: number; success?: boolean };
+  /** The roll was asked for by the DM (request id), so the DM loop can resume when it lands. */
+  answers?: string;
 }
 
 export interface NoteEvent extends EventBase {
@@ -28,9 +31,91 @@ export interface NoteEvent extends EventBase {
   text: string;
 }
 
-export type GameEvent = RollEvent | NoteEvent;
+export type CampaignEventBody =
+  | { type: "campaign.created"; name: string; seed: number; tone?: string; premise?: string }
+  | {
+      type: "party.joined";
+      characterId: string;
+      name: string;
+      maxHp: number;
+      ac: number;
+      level: number;
+      slots?: number[];
+      passivePerception?: number;
+    }
+  | { type: "party.left"; characterId: string }
+  | { type: "narration"; speaker: string; text: string; mood?: string }
+  | { type: "player.said"; characterId: string; text: string; via: "voice" | "text" }
+  | {
+      type: "scene.set";
+      title: string;
+      description: string;
+      map?: { kind: string; seed: number };
+      ambience?: string;
+    }
+  | {
+      type: "check.requested";
+      requestId: string;
+      characterId: string;
+      label: string;
+      ability?: string;
+      skill?: string;
+      dc?: number;
+      mode?: "normal" | "advantage" | "disadvantage";
+    }
+  | {
+      type: "monster.spawned";
+      instanceId: string;
+      monsterId: string;
+      name: string;
+      maxHp: number;
+      ac: number;
+      defenses?: Defenses;
+      position?: { x: number; y: number };
+    }
+  | { type: "monster.removed"; instanceId: string }
+  | { type: "combat.started"; order: { id: string; initiative: number }[] }
+  | { type: "turn.advanced" }
+  | { type: "combat.ended" }
+  | {
+      type: "damage.applied";
+      targetId: string;
+      amount: number;
+      damageType?: DamageType;
+      critical?: boolean;
+      source?: string;
+    }
+  | { type: "healed"; targetId: string; amount: number; source?: string }
+  | { type: "temp-hp.granted"; targetId: string; amount: number }
+  | { type: "death-save"; targetId: string; natural: number }
+  | { type: "condition.added"; targetId: string; condition: Condition }
+  | { type: "condition.removed"; targetId: string; condition: Condition }
+  | { type: "token.moved"; id: string; x: number; y: number }
+  | { type: "fog.revealed"; cells: [number, number][] }
+  | { type: "slot.spent"; characterId: string; level: number }
+  | { type: "rest.taken"; kind: "short" | "long"; characterIds: string[] }
+  | { type: "xp.awarded"; amount: number; characterIds: string[]; reason?: string }
+  | { type: "item.gained"; characterId: string; item: string; qty: number }
+  | { type: "gold.changed"; characterId: string; amount: number }
+  | {
+      type: "quest.updated";
+      questId: string;
+      title: string;
+      status: "active" | "completed" | "failed";
+      note?: string;
+    }
+  | { type: "journal.entry"; text: string }
+  | { type: "event.undone"; eventId: string };
+
+export type CampaignEvent = EventBase & CampaignEventBody;
+
+export type GameEvent = RollEvent | NoteEvent | CampaignEvent;
 
 export type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
+
+export function makeEventId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 export class EventLog<E extends { id: string; at: string } = GameEvent> {
   private events: E[] = [];
@@ -43,7 +128,7 @@ export class EventLog<E extends { id: string; at: string } = GameEvent> {
   append(e: DistributiveOmit<E, "id" | "at"> & Partial<Pick<E, "id" | "at">>): E {
     const full = {
       ...e,
-      id: e.id ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      id: e.id ?? makeEventId(),
       at: e.at ?? new Date().toISOString(),
     } as unknown as E;
     this.events.push(full);

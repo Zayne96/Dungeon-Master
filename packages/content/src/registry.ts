@@ -34,6 +34,8 @@ export function parsePack(input: unknown): ParseResult {
     classes: pack.classes,
     backgrounds: pack.backgrounds,
     items: pack.items,
+    spells: pack.spells,
+    monsters: pack.monsters,
   })) {
     const ids = new Set<string>();
     for (const e of list) {
@@ -62,7 +64,15 @@ export interface BuiltRuleset {
  * Dangling item references are reported as warnings.
  */
 export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
-  const ruleset: Ruleset = { races: {}, classes: {}, backgrounds: {}, items: {} };
+  const ruleset: Ruleset = {
+    races: {},
+    classes: {},
+    backgrounds: {},
+    items: {},
+    spells: {},
+    monsters: {},
+    conditions: {},
+  };
   const issues: PackIssue[] = [];
   for (const pack of packs) {
     const source: SourceRef = {
@@ -87,6 +97,11 @@ export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
     pack.classes.forEach((c) => put(ruleset.classes, c, "class"));
     pack.backgrounds.forEach((b) => put(ruleset.backgrounds, b, "background"));
     pack.items.forEach((i) => put(ruleset.items as Record<string, never>, i as never, "item"));
+    pack.spells.forEach((sp) => put(ruleset.spells as Record<string, never>, sp as never, "spell"));
+    pack.monsters.forEach((m) =>
+      put(ruleset.monsters as Record<string, never>, m as never, "monster"),
+    );
+    Object.assign(ruleset.conditions, pack.conditions);
   }
   const missing = (ref: string, where: string) => {
     if (!ruleset.items[ref])
@@ -96,6 +111,14 @@ export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
     c.equipmentKits.forEach((k) =>
       k.items.forEach((i) => missing(i.item, `${c.source.pack}:${c.id}`)),
     );
+  for (const sp of Object.values(ruleset.spells))
+    for (const c of sp.classes)
+      if (!ruleset.classes[c])
+        issues.push({
+          pack: sp.source?.pack ?? "?",
+          severity: "warning",
+          message: `spell "${sp.id}" lists unknown class "${c}"`,
+        });
   for (const b of Object.values(ruleset.backgrounds))
     b.equipment.forEach((i) => missing(i.item, `${b.source.pack}:${b.id}`));
   return {

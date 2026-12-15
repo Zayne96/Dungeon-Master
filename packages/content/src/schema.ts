@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  CONDITIONS,
+  SPELL_SCHOOLS,
+  type Spell,
+  type Monster,
   ABILITIES,
   SKILLS,
   DAMAGE_TYPES,
@@ -128,6 +132,82 @@ export const itemSchema = z.discriminatedUnion("type", [
   z.object({ ...itemBase, type: z.literal("gear") }),
 ]);
 
+const spellEffect = z.object({
+  kind: z.enum(["attack", "save", "heal", "auto", "utility"]),
+  dice: z.string().optional(),
+  damageType: damageType.optional(),
+  save: ability.optional(),
+  onSave: z.enum(["half", "none"]).optional(),
+  addModifier: z.boolean().optional(),
+  cantripScaling: z.boolean().optional(),
+  perSlot: z.string().optional(),
+  count: z.number().int().optional(),
+  countPerSlot: z.number().int().optional(),
+  conditions: z.array(z.enum(CONDITIONS)).optional(),
+});
+
+export const spellSchema = z.object({
+  id,
+  name: z.string().min(1),
+  level: z.number().int().min(0).max(9),
+  school: z.enum(SPELL_SCHOOLS),
+  castingTime: z.string(),
+  range: z.string(),
+  components: z.string(),
+  duration: z.string(),
+  concentration: z.boolean().optional(),
+  ritual: z.boolean().optional(),
+  classes: z.array(id),
+  description: z.string(),
+  higherLevels: z.string().optional(),
+  effect: spellEffect.optional(),
+});
+
+const monsterAction = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  attackBonus: z.number().int().optional(),
+  damage: z.string().optional(),
+  damageType: damageType.optional(),
+  reach: z.string().optional(),
+  save: z
+    .object({ ability, dc: z.number().int(), onSave: z.enum(["half", "none"]).optional() })
+    .optional(),
+  recharge: z.string().optional(),
+});
+
+export const monsterSchema = z.object({
+  id,
+  name: z.string().min(1),
+  size: z.enum(["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]),
+  type: z.string(),
+  alignment: z.string(),
+  ac: z.number().int(),
+  acNote: z.string().optional(),
+  hp: z.string(),
+  speed: z.string(),
+  scores: z.object({
+    str: z.number(),
+    dex: z.number(),
+    con: z.number(),
+    int: z.number(),
+    wis: z.number(),
+    cha: z.number(),
+  }),
+  savingThrows: partialScores.optional(),
+  skills: z.record(z.string(), z.number()).optional(),
+  resistances: z.array(damageType).optional(),
+  immunities: z.array(damageType).optional(),
+  vulnerabilities: z.array(damageType).optional(),
+  conditionImmunities: z.array(z.enum(CONDITIONS)).optional(),
+  senses: z.string(),
+  languages: z.string(),
+  cr: z.string(),
+  traits: z.array(trait).optional(),
+  actions: z.array(monsterAction),
+  summary: z.string().optional(),
+});
+
 export const PACK_FORMAT = "dnd-digital-pack";
 
 export const packSchema = z.object({
@@ -145,6 +225,9 @@ export const packSchema = z.object({
   classes: z.array(classSchema).default([]),
   backgrounds: z.array(backgroundSchema).default([]),
   items: z.array(itemSchema).default([]),
+  spells: z.array(spellSchema).default([]),
+  monsters: z.array(monsterSchema).default([]),
+  conditions: z.record(z.string(), z.string()).default({}),
 });
 
 export type ContentPack = z.infer<typeof packSchema>;
@@ -164,3 +247,5 @@ export type _ItemFits = Assert<
     Item extends infer I ? (I extends unknown ? Omit<I, "source"> : never) : never
   >
 >;
+export type _SpellFits = Assert<Fits<z.infer<typeof spellSchema>, Omit<Spell, "source">>>;
+export type _MonsterFits = Assert<Fits<z.infer<typeof monsterSchema>, Omit<Monster, "source">>>;
