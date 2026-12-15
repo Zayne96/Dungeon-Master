@@ -1,0 +1,20 @@
+export * from "./schema.js";
+export * from "./registry.js";
+export { srdPack, SRD_ATTRIBUTION } from "./packs/srd.js";
+export { originalsPack } from "./packs/originals.js";
+
+import { parsePack, buildRuleset, type BuiltRuleset } from "./registry.js";
+import type { ContentPack } from "./schema.js";
+import { srdPack } from "./packs/srd.js";
+import { originalsPack } from "./packs/originals.js";
+
+/** Packs shipped with the app, validated once at load. */
+export const BUILT_IN_PACKS: ContentPack[] = [srdPack, originalsPack].map((p) => {
+  const r = parsePack(p);
+  if (!r.ok) throw new Error(`built-in pack ${p.id} is invalid: ${r.issues.map((i) => i.message).join("; ")}`);
+  return r.pack;
+});
+
+export function defaultRuleset(extra: ContentPack[] = []): BuiltRuleset {
+  return buildRuleset([...BUILT_IN_PACKS, ...extra]);
+}
