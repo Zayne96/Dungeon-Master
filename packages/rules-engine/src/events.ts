@@ -58,10 +58,14 @@ export type CampaignEventBody =
       requestId: string;
       characterId: string;
       label: string;
+      /** check, save, attack (d20 tests) or roll (free dice such as damage). */
+      kind?: "check" | "save" | "attack" | "roll";
       ability?: string;
       skill?: string;
       dc?: number;
       mode?: "normal" | "advantage" | "disadvantage";
+      /** For kind "roll": the dice to roll, e.g. "1d8+3". */
+      dice?: string;
     }
   | {
       type: "monster.spawned";

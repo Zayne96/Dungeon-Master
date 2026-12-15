@@ -1,0 +1,104 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import WebSocket from "ws";
+import { MockDm } from "@dnd/dm";
+import { createGameServer } from "../src/app.js";
+
+const dir = mkdtempSync(join(tmpdir(), "dnd-"));
+const { server } = createGameServer({ dataDir: dir, provider: new MockDm() });
+let base = "";
+
+const hero = {
+  id: "pc-1",
+  name: "Brannoc",
+  level: 1,
+  raceId: "hill-dwarf",
+  classId: "fighter",
+  backgroundId: "acolyte",
+  abilityMethod: "standard",
+  baseScores: { str: 15, dex: 10, con: 14, int: 8, wis: 13, cha: 12 },
+  chosenSkills: ["athletics", "perception"],
+  equipment: [{ item: "longsword", qty: 1, equipped: true }],
+  gold: 10,
+};
+
+const post = (path: string, body: unknown) =>
+  fetch(base + path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+const until = async (fn: () => Promise<boolean>) => {
+  for (let i = 0; i < 100; i++) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error("timed out");
+};
+
+beforeAll(async () => {
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => {
+  server.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("game server", () => {
+  it("creates a table, joins by code, streams events and persists them", async () => {
+    const res = await post("/api/campaigns", { name: "Mill", heroes: [hero] });
+    expect(res.status).toBe(201);
+    const { id, code } = (await res.json()) as { id: string; code: string };
+    expect(code).toMatch(/^[A-Z]{4}$/);
+    expect(
+      ((await (await fetch(`${base}/api/join/${code.toLowerCase()}`)).json()) as { id: string }).id,
+    ).toBe(id);
+
+    const ws = new WebSocket(`${base.replace("http", "ws")}/ws?campaign=${id}`);
+    const seen: string[] = [];
+    ws.on("message", (d) => {
+      const m = JSON.parse(String(d)) as { type: string; events?: { type: string }[] };
+      if (m.events) seen.push(...m.events.map((e) => e.type));
+    });
+    await until(async () => seen.includes("narration"));
+
+    expect(
+      (await post(`/api/campaigns/${id}/say`, { characterId: "pc-1", text: "I search for clues" }))
+        .status,
+    ).toBe(202);
+    await until(async () => seen.includes("check.requested"));
+    const snap = (await (await fetch(`${base}/api/campaigns/${id}`)).json()) as {
+      events: { type: string; requestId?: string }[];
+    };
+    const req = snap.events.find((e) => e.type === "check.requested")!;
+    expect(
+      (await post(`/api/campaigns/${id}/roll`, { requestId: req.requestId, faces: [18] })).status,
+    ).toBe(202);
+    await until(async () => seen.filter((t) => t === "narration").length >= 3);
+    ws.close();
+
+    expect(
+      (await post(`/api/campaigns/${id}/say`, { characterId: "ghost", text: "boo" })).status,
+    ).toBe(400);
+    expect((await post(`/api/campaigns/${id}/roll`, { requestId: "nope" })).status).toBe(409);
+
+    // A fresh server over the same folder sees the same log.
+    const again = createGameServer({ dataDir: dir, provider: new MockDm() });
+    await new Promise<void>((r) => again.server.listen(0, "127.0.0.1", r));
+    const port = (again.server.address() as AddressInfo).port;
+    const reloaded = (await (
+      await fetch(`http://127.0.0.1:${port}/api/campaigns/${id}`)
+    ).json()) as { events: unknown[] };
+    expect(reloaded.events.length).toBeGreaterThan(snap.events.length);
+    again.server.close();
+  });
+
+  it("rejects bad input", async () => {
+    expect((await post("/api/campaigns", { name: "" })).status).toBe(400);
+    expect((await fetch(`${base}/api/campaigns/zzzz`)).status).toBe(404);
+  });
+});

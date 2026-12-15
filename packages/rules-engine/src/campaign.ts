@@ -67,6 +67,8 @@ export interface CampaignState {
       mode?: string;
       ability?: string;
       skill?: string;
+      kind?: "check" | "save" | "attack" | "roll";
+      dice?: string;
     }
   >;
   quests: Record<
@@ -212,6 +214,8 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
             ...(e.mode ? { mode: e.mode } : {}),
             ...(e.ability ? { ability: e.ability } : {}),
             ...(e.skill ? { skill: e.skill } : {}),
+            ...(e.kind ? { kind: e.kind } : {}),
+            ...(e.dice ? { dice: e.dice } : {}),
           },
         },
       };
