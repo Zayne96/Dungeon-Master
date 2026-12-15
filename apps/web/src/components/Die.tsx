@@ -67,7 +67,7 @@ export function Die({
         x="50"
         y={sides === 4 ? 70 : 60}
         textAnchor="middle"
-        fontFamily="Cinzel, serif"
+        fontFamily="Cormorant SC, serif"
         fontWeight="700"
         fontSize={value >= 100 ? 24 : 30}
         fill={ink}

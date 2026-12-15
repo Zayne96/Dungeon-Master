@@ -203,7 +203,7 @@ export function Library() {
             </div>
           ))}
         <p style={{ fontSize: "0.85rem" }}>
-          Interface art, tokens, sigils and dice are drawn for this project. Fonts: Cinzel, EB
+          Interface art, tokens, sigils and dice are drawn for this project. Fonts: Cormorant SC, EB
           Garamond and IM Fell English, under the SIL Open Font License.
         </p>
       </Frame>

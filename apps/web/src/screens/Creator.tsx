@@ -1059,7 +1059,7 @@ function WaxSeal() {
           x="50"
           y="60"
           textAnchor="middle"
-          fontFamily="Cinzel, serif"
+          fontFamily="Cormorant SC, serif"
           fontSize="26"
           fontWeight="700"
           fill="#5a0f0a"

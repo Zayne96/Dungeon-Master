@@ -8,6 +8,7 @@ import { Home } from "./screens/Home";
 import { Creator } from "./screens/Creator";
 import { Sheet } from "./screens/Sheet";
 import { Library } from "./screens/Library";
+import { Crest } from "./brand/Logo";
 
 export function App() {
   const route = useRoute();
@@ -25,8 +26,8 @@ export function App() {
       <div className="shell">
         <header className="topbar">
           <a className="brand" href={href({ name: "home" })}>
-            <img src={`${import.meta.env.BASE_URL}favicon.svg`} width={30} height={30} alt="" />
-            <span className="display gilt">D&amp;D Digital</span>
+            <Crest size={34} />
+            <span className="display gilt brand-name">D&amp;D Digital</span>
           </a>
           <nav className="topnav" aria-label="Main">
             <a

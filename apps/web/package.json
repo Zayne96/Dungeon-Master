@@ -8,12 +8,13 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen:wordmark": "node scripts/build-wordmark.mjs"
   },
   "dependencies": {
     "@dnd/content": "workspace:*",
     "@dnd/rules-engine": "workspace:*",
-    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/cormorant-sc": "^5.3.1",
     "@fontsource/eb-garamond": "^5.3.1",
     "@fontsource/im-fell-english": "^5.3.1",
     "motion": "^12.43.0",
@@ -21,9 +22,11 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@fontsource/cinzel-decorative": "^5.3.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "opentype.js": "^2.0.2",
     "typescript": "~5.9.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

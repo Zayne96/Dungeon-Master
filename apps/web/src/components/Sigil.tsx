@@ -172,7 +172,7 @@ export function Token({
           y="93"
           textAnchor="middle"
           fontSize="9"
-          fontFamily="Cinzel, serif"
+          fontFamily="Cormorant SC, serif"
           fill={lo}
           fontWeight="700"
         >

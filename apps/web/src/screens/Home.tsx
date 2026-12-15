@@ -3,6 +3,7 @@ import { deriveSheet } from "@dnd/rules-engine";
 import { Frame, Divider } from "../components/Frame";
 import { InkReveal } from "../components/Ink";
 import { Token } from "../components/Sigil";
+import { Wordmark } from "../brand/Logo";
 import { characterStore, useRuleset } from "../state/stores";
 import { href } from "../state/router";
 import { initialsOf } from "./Creator";
@@ -15,13 +16,12 @@ export function Home() {
     <div style={{ display: "grid", gap: "2rem" }}>
       <section style={{ textAlign: "center", padding: "clamp(1.5rem, 6vw, 4rem) 1rem 0" }}>
         <motion.h1
-          className="display gilt"
-          initial={{ opacity: 0, letterSpacing: "0.4em" }}
-          animate={{ opacity: 1, letterSpacing: "0.08em" }}
+          initial={{ opacity: 0, scale: 0.94, filter: "blur(6px)" }}
+          animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
           transition={{ duration: 1.6, ease: [0.22, 1, 0.36, 1] }}
-          style={{ fontSize: "clamp(2.4rem, 8vw, 5rem)", marginBottom: "0.2em" }}
+          style={{ margin: "0 auto 0.6rem", display: "flex", justifyContent: "center" }}
         >
-          D&amp;D Digital
+          <Wordmark width="min(620px, 92vw)" />
         </motion.h1>
         <InkReveal
           as="p"
