@@ -96,6 +96,6 @@ Lux asked for about five complete campaigns, then said not to write new ones. Fr
 
 ### 2026-12-15 · Campaign-aware miniature boards
 
-Keep the existing movement, fog and turn events authoritative. Use Three.js instancing for painted figures and scenery, with a static canvas fallback if WebGL 2 fails. A new scene may carry optional scenery tags and a public NPC list. Legacy scenes with no tags keep the old map algorithm to protect saved positions. A book ID, chapter and location title give the same seed on the TV, player devices and importer preview.
+Keep the existing movement, fog and turn events authoritative. Use Three.js instancing for painted figures and scenery, with a CPU depth buffer rendering the same meshes when WebGL 2 is unavailable. Retain the legacy board as a last fallback on context failure. A new scene may carry optional scenery tags and a public NPC list. Legacy scenes with no tags keep the old map algorithm to protect saved positions. A book ID, chapter and location title give the same seed on the TV, player devices and importer preview.
 
 Use local PDF text extraction and deterministic English cues for offline play. Structured campaigns can name terrain and cast directly. The parser ignores separate secret and treasure fields when dressing a scene. Each new file stays in the player's browser unless a server game shares packs with the host. Keep the standalone game build separate from the server and skip automatic server discovery and service worker registration in that edition.

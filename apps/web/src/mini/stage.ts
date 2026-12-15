@@ -1,3 +1,4 @@
+import { software } from "./software";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { findPath, type GameMap, type Pt } from "@dnd/mapgen";
@@ -22,17 +23,21 @@ export function stage(
   initial: World,
   onPick: (hit: Pick, click: boolean) => Pt[] | null,
 ) {
-  const renderer = new T.WebGLRenderer({
-    canvas,
+  const gl = canvas.getContext("webgl2", {
     antialias: true,
     alpha: true,
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(1.75, window.devicePixelRatio || 1));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.28;
+  const gpu = gl
+    ? new T.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: true })
+    : null;
+  if (gpu) {
+    gpu.setPixelRatio(Math.min(1.75, window.devicePixelRatio || 1));
+    gpu.shadowMap.enabled = true;
+    gpu.shadowMap.type = T.PCFShadowMap;
+    gpu.toneMapping = T.ACESFilmicToneMapping;
+  }
+  const renderer = gpu ?? software(canvas);
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-6, 6, 5, -5, 0.1, 150);
   const orbit = new OrbitControls(camera, canvas);
@@ -119,7 +124,7 @@ export function stage(
     const indoors = world.map?.kind === "dungeon" || world.map?.kind === "cave";
     sun.intensity = indoors ? 1.17 : 2.15;
     rim.intensity = indoors ? 1.28 : 2.15;
-    renderer.toneMappingExposure = indoors ? 1.13 : 1.23;
+    if (gpu) gpu.toneMappingExposure = indoors ? 1.13 : 1.23;
     if (!world.map) center.set(0, 0.91, 0);
     else if (world.map.kind === "dungeon") center.z -= 1.5;
     else center.x += 1.36;

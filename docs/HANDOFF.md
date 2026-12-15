@@ -4,7 +4,7 @@
 
 Branch `codex/miniature-table` starts at `780a37d` on `claude/project-thread-xuja7r`. No merge is required to test it. Download `docs/index.html` or run the original Windows launcher. See the README for controls and `docs/Glasswinter.md` for an original upload fixture.
 
-- The renderer lives in `apps/web/src/mini`. Board wraps both renderers so old saves stay playable with their original maps. Use the same branch on all devices.
+- The renderer lives in `apps/web/src/mini`. Board supports WebGL 2 and software 3D rendering so old saves stay playable with their original maps. Use the same branch on all devices.
 - The browser importer validates against the campaign schema and stores packs in the existing Library. Plain text recognizes headings, chooses an environment, and uses props from descriptions. Structured data controls encounters and NPC names. The CLI importer remains available.
 - Verify a fresh session, reload after movement, preview Glasswinter, and advance in Science of Frost. Regenerate the standalone build with `pnpm --filter @dnd/web portable` after UI changes. The standard server still serves the normal multi-file build.
 - Remaining work includes physical phone GPU checks and real TV pairing. Scenery is visual dressing over the existing movement rules. Unrecognized characters use shared models. The standalone browser may run PDF extraction on the main thread. Long source books can exceed storage capacity.

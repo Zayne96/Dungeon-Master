@@ -21,6 +21,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 ## M3: Board + dice ✅
 
 - ✅ Painted 3D figures, rotatable character previews, terrain, lighting, camera controls and movement in the table and TV views
+- ✅ Software rendering of the same miniature scenes for browsers without WebGL 2
 - ✅ Campaign upload and 3D location previews for digital text, Markdown, text PDFs and structured campaigns
 - 🚧 Scenery comes from an English vocabulary and four terrain types. Future work includes editable placement, additional environments and hand-authored sculpts.
 
