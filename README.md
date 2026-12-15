@@ -27,8 +27,8 @@ pnpm serve               # builds the app and starts the game server on port 878
 ```
 
 1. The server prints its network address, such as `http://192.168.1.20:8787`. Open it on the computer or TV.
-2. Forge a hero, go to **Play**, choose **Game server**, and take your seats.
-3. Press **TV view** on the big screen. Everyone else scans the QR code on the TV, picks or forges a hero, and takes a seat.
+2. On the big screen, choose **Board & DM screen** on the home page, pick a tale or adventure book, and press **Open the board**.
+3. Everyone else opens the app on their phone, chooses **Player controller** (or scans the QR code on the board), enters the room code, picks or forges a hero, and takes a seat.
 4. Each player acts from their phone by typing or speaking, and rolls their own dice. The TV narrates and shows the board.
 5. A phone that joins opens as a **controller**: just your hero, the latest line of the story, your actions and dice, and the map only when it is your move in a fight. Tap **Full table** to see everything on the phone, or **Controller** to go back.
 

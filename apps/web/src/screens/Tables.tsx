@@ -33,7 +33,7 @@ interface BookCard {
   chapters: number;
 }
 
-export function Tables() {
+export function Tables({ board = false }: { board?: boolean }) {
   const tables = tableStore.use();
   const heroes = characterStore.use();
   const packs = packStore.use();
@@ -51,6 +51,10 @@ export function Tables() {
   });
   const [chosen, setChosen] = useState<string[]>(() => playable.slice(0, 4).map((h) => h.id));
   const [where, setWhere] = useState<"local" | "server">("local");
+  // Board mode: this screen is the TV / DM screen, so play through the game server.
+  useEffect(() => {
+    if (board && server.url) setWhere("server");
+  }, [board, server.url]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -92,12 +96,16 @@ export function Tables() {
         name: name.trim() || "An untitled adventure",
         premise,
         ...(book ? { bookId: book.id } : {}),
-        heroes: playable.filter((h) => chosen.includes(h.id)),
+        heroes: board ? [] : playable.filter((h) => chosen.includes(h.id)),
         server: where === "server" ? server.url : null,
         packs,
         rules: ruleset,
       });
-      navigate({ name: "table", id: meta.id });
+      navigate(
+        board && meta.mode === "remote"
+          ? { name: "tv", id: meta.id }
+          : { name: "table", id: meta.id },
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -199,10 +207,16 @@ export function Tables() {
 
       <Frame>
         <h2 className="display" style={{ textAlign: "center" }}>
-          Begin an adventure
+          {board ? "Start the board" : "Begin an adventure"}
         </h2>
+        {board && (
+          <p className="flavour" style={{ textAlign: "center" }}>
+            This screen becomes the board: map, story and whose turn it is. After you start, players
+            join from their phones with the room code shown on it.
+          </p>
+        )}
         <Divider />
-        {heroes.length === 0 ? (
+        {heroes.length === 0 && !board ? (
           <p className="flavour" style={{ textAlign: "center" }}>
             Every tale needs a hero. <a href={href({ name: "create" })}>Forge one first.</a>
           </p>
@@ -289,12 +303,19 @@ export function Tables() {
                 onChange={(e) => setPremise(e.target.value)}
               />
             </div>
-            <div>
-              <div className="small-caps muted" style={{ marginBottom: 6 }}>
-                Heroes at the table
+            {!board && (
+              <div>
+                <div className="small-caps muted" style={{ marginBottom: 6 }}>
+                  Heroes at the table
+                </div>
+                <HeroPicker
+                  heroes={heroes}
+                  ruleset={ruleset}
+                  chosen={chosen}
+                  onChange={setChosen}
+                />
               </div>
-              <HeroPicker heroes={heroes} ruleset={ruleset} chosen={chosen} onChange={setChosen} />
-            </div>
+            )}
             <div>
               <div className="small-caps muted" style={{ marginBottom: 6 }}>
                 Who runs the game
@@ -330,11 +351,11 @@ export function Tables() {
             <div style={{ textAlign: "center" }}>
               <motion.button
                 className="btn primary"
-                disabled={busy || chosen.length === 0}
+                disabled={busy || (board ? where !== "server" : chosen.length === 0)}
                 onClick={() => void begin()}
                 whileTap={{ scale: 0.97 }}
               >
-                {busy ? "Lighting the candles…" : "Take your seats"}
+                {busy ? "Lighting the candles…" : board ? "Open the board" : "Take your seats"}
               </motion.button>
             </div>
           </div>

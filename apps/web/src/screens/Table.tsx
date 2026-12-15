@@ -326,7 +326,10 @@ export function Table({ id }: { id: string }) {
     const fresh = events.slice(seen.current);
     seen.current = events.length;
     // A phone used as a controller stays quiet: the TV tells the tale.
-    if (!settings.narrate || (meta?.mode === "remote" && meta.controller)) return;
+    const asController =
+      meta?.mode === "remote" &&
+      (meta.controller ?? window.matchMedia("(max-width: 700px)").matches);
+    if (!settings.narrate || asController) return;
     for (const e of fresh)
       if (e.type === "narration")
         browserNarrator.speak(e.text, {
@@ -428,7 +431,9 @@ export function Table({ id }: { id: string }) {
   const party = Object.values(s.party);
   const foes = Object.values(s.monsters);
   const quests = Object.entries(s.quests);
-  const controller = meta.mode === "remote" && Boolean(meta.controller);
+  // Phones default to the controller; a big screen to the full table.
+  const controller =
+    meta.mode === "remote" && (meta.controller ?? window.matchMedia("(max-width: 700px)").matches);
   const mine = party.filter((c) => meta.heroIds.includes(c.id));
   const latest = [...events]
     .reverse()

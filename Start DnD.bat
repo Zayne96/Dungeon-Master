@@ -10,6 +10,13 @@ set "PNPM_VERSION=10.28.0"
 set "PORT_NUM=8787"
 if defined PORT set "PORT_NUM=%PORT%"
 
+rem --- Latest version of the game -----------------------------------------
+where git >nul 2>nul
+if not errorlevel 1 if exist ".git" (
+  echo Getting the latest version...
+  git pull --ff-only
+)
+
 rem --- Node.js -------------------------------------------------------------
 where node >nul 2>nul
 if errorlevel 1 if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"

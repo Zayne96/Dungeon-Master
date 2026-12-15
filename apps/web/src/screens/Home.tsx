@@ -29,19 +29,48 @@ export function Home() {
           text="Pull up a chair by the fire, traveller. The tome is open, and the story waits for its heroes."
         />
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1.6 }}
-          style={{ marginTop: "1.6rem" }}
+          className="mode-grid"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 1.2 }}
         >
+          <a className="mode-card leather-panel" href={href({ name: "tables", board: true })}>
+            <span className="mode-icon" aria-hidden="true">
+              🖥
+            </span>
+            <span className="display gilt mode-title">Board &amp; DM screen</span>
+            <span className="mode-text">
+              For the TV or computer. Shows the map, the story and whose turn it is. Players join
+              with the room code.
+            </span>
+          </a>
+          <a className="mode-card leather-panel" href={href({ name: "join", code: "" })}>
+            <span className="mode-icon" aria-hidden="true">
+              📱
+            </span>
+            <span className="display gilt mode-title">Player controller</span>
+            <span className="mode-text">
+              For your phone. Enter the room code from the board, pick your hero, then act and roll
+              from here.
+            </span>
+          </a>
+          <a className="mode-card leather-panel" href={href({ name: "tables" })}>
+            <span className="mode-icon" aria-hidden="true">
+              🎲
+            </span>
+            <span className="display gilt mode-title">Play on this device</span>
+            <span className="mode-text">Everything on one screen: story, map and your heroes.</span>
+          </a>
+        </motion.div>
+        <div style={{ marginTop: "1.2rem" }}>
           <a
-            className="btn primary"
+            className="btn ghost"
             href={href({ name: "create" })}
             style={{ textDecoration: "none" }}
           >
             Forge a new hero
           </a>
-        </motion.div>
+        </div>
       </section>
 
       <Frame>
@@ -94,12 +123,13 @@ export function Home() {
         style={{ padding: "1.5rem", border: "1px solid rgba(201,154,59,0.25)" }}
       >
         <h2 className="display gilt" style={{ fontSize: "1.1rem" }}>
-          What lies ahead
+          How a game night works
         </h2>
         <p style={{ opacity: 0.85, marginTop: 0 }}>
-          This first chapter holds the rules engine, hero creation and the living character sheet.
-          Next come the AI Dungeon Master, the procedurally drawn board with dice you throw
-          yourself, the TV and phone pairing for your party, and a narrator's voice to carry it all.
+          On the TV or computer, choose Board &amp; DM screen and start an adventure. It shows a
+          room code and a QR code. Each player opens this app on their phone, chooses Player
+          controller, enters the code and picks a hero. The board tells the story and shows the map;
+          phones are for acting, talking and rolling.
         </p>
       </section>
     </div>

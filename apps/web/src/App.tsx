@@ -102,7 +102,7 @@ export function App() {
                 {route.name === "create" && <Creator />}
                 {route.name === "sheet" && <Sheet id={route.id} />}
                 {route.name === "library" && <Library />}
-                {route.name === "tables" && <Tables />}
+                {route.name === "tables" && <Tables board={Boolean(route.board)} />}
                 {route.name === "table" && <Table id={route.id} />}
                 {route.name === "join" && <Join code={route.code} />}
               </Suspense>
@@ -119,6 +119,8 @@ export function App() {
         >
           Includes material from the SRD 5.1 by Wizards of the Coast LLC, under CC-BY-4.0. See the
           Library for full credits.
+          <br />
+          Build {__BUILD__}
         </footer>
         {/* At the table, rolls live in the story itself. */}
         {route.name !== "table" && <DiceTray />}

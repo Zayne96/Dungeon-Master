@@ -466,7 +466,12 @@ export function createGameServer(opts: ServerOptions) {
     let file = normalize(join(root, url));
     if (!file.startsWith(root)) return send(res, 403, { error: "Forbidden" });
     if (!existsSync(file) || statSync(file).isDirectory()) file = join(root, "index.html");
-    res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+    // Pages and the service worker are always checked for a newer build; hashed assets never change.
+    const hashed = /[\\/]assets[\\/].+-[A-Za-z0-9_-]{8,}\.\w+$/.test(file);
+    res.writeHead(200, {
+      "content-type": MIME[extname(file)] ?? "application/octet-stream",
+      "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+    });
     createReadStream(file).pipe(res);
   }
 

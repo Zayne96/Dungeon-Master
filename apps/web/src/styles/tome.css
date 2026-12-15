@@ -1071,3 +1071,40 @@ a.btn {
   height: auto;
   max-height: none;
 }
+
+/* Home: choose what this screen is for. */
+.mode-grid {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+  max-width: 62rem;
+  margin: 1.8rem auto 0;
+  text-align: left;
+}
+.mode-card {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.2rem 1.3rem;
+  color: var(--parchment-50);
+  text-decoration: none;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.mode-card:hover,
+.mode-card:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: 0 0 0 2px var(--gold-300);
+}
+.mode-icon {
+  font-size: 2rem;
+}
+.mode-title {
+  font-size: 1.35rem;
+}
+.mode-text {
+  font-size: 0.95rem;
+  opacity: 0.85;
+}
