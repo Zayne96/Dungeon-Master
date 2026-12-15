@@ -87,3 +87,41 @@ describe("Kokoro voice", () => {
     expect(calls.at(-1)!.voice).toBe("bm_george");
   });
 });
+
+describe("voice setup", () => {
+  it("uses Kokoro unless told otherwise", async () => {
+    const { ttsFromEnv } = await import("../src/tts.js");
+    const before = { ...process.env };
+    delete process.env.TTS_PROVIDER;
+    expect(ttsFromEnv()?.name).toBe("kokoro");
+    process.env.TTS_PROVIDER = "browser";
+    expect(ttsFromEnv()).toBeNull();
+    process.env = before;
+  });
+
+  it("caches per voice and keeps the audio type and warm-up", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dnd-tts2-"));
+    const seen: (string | undefined)[] = [];
+    let warmed = false;
+    const fake: TtsProvider = {
+      name: "fake",
+      async synthesize(_t, _m, voice) {
+        seen.push(voice);
+        return { audio: Buffer.from(voice ?? "-"), contentType: "audio/wav" };
+      },
+      warm() {
+        warmed = true;
+      },
+    };
+    const c = cachedTts(fake, dir);
+    c.warm?.();
+    expect(warmed).toBe(true);
+    await c.synthesize("Hi", "calm", "bm_george");
+    await c.synthesize("Hi", "calm", "af_heart");
+    const again = await c.synthesize("Hi", "calm", "af_heart");
+    expect(seen).toEqual(["bm_george", "af_heart"]);
+    expect(again.contentType).toBe("audio/wav");
+    expect(again.audio.toString()).toBe("af_heart");
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

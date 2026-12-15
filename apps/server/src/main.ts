@@ -3,8 +3,8 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MockDm, type DmProvider } from "@dnd/dm";
-import { networkInterfaces } from "node:os";
 import { createGameServer } from "./app.js";
+import { lanAddresses } from "./lan.js";
 import { loadVapid, webPushSender } from "./push.js";
 import { cachedTts, ttsFromEnv } from "./tts.js";
 
@@ -31,6 +31,7 @@ const port = Number(process.env.PORT ?? 8787);
 const dataDir = resolve(process.env.DATA_DIR ?? resolve(here, "../data"));
 await mkdir(dataDir, { recursive: true });
 const tts = ttsFromEnv();
+// Load the voice model now, so the first line is not slow.
 tts?.warm?.();
 const vapid = process.env.PUSH === "off" ? null : await loadVapid(dataDir);
 const { server } = createGameServer({
@@ -46,8 +47,7 @@ server.listen(port, "0.0.0.0", () => {
   );
   console.log(`  This computer:  http://localhost:${port}`);
   // Phones and the TV use the computer's address on the home network.
-  for (const list of Object.values(networkInterfaces()))
-    for (const a of list ?? [])
-      if (a.family === "IPv4" && !a.internal)
-        console.log(`  On your network: http://${a.address}:${port}`);
+  const [best, ...others] = lanAddresses();
+  if (best) console.log(`  Phones and the TV open: http://${best}:${port}`);
+  for (const ip of others) console.log(`  (also: http://${ip}:${port})`);
 });

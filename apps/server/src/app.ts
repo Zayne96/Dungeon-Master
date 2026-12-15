@@ -7,7 +7,6 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync, createReadStream, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
-import { networkInterfaces } from "node:os";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import { deriveSheet, fixedFaces, type Character, type GameEvent } from "@dnd/rules-engine";
@@ -17,6 +16,7 @@ import { CampaignFiles, type CampaignMeta } from "./store.js";
 import { subscriptionSchema, type PushSender } from "./push.js";
 import type { TtsProvider } from "./tts.js";
 import { listing, loadLocalBooks } from "./books.js";
+import { lanAddresses } from "./lan.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -263,10 +263,7 @@ export function createGameServer(opts: ServerOptions) {
     if (path[0] === "health") {
       // Addresses other devices on the network can use, for invite links made on this computer.
       const port = /:(\d+)$/.exec(req.headers.host ?? "")?.[1];
-      const lan = Object.values(networkInterfaces())
-        .flatMap((l) => l ?? [])
-        .filter((a) => a.family === "IPv4" && !a.internal)
-        .map((a) => `http://${a.address}${port ? `:${port}` : ""}`);
+      const lan = lanAddresses().map((ip) => `http://${ip}${port ? `:${port}` : ""}`);
       return send(res, 200, {
         ok: true,
         dm: opts.provider.name,

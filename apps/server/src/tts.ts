@@ -214,30 +214,47 @@ export class ElevenLabsTts implements TtsProvider {
 /** Wraps a provider with an on-disk cache keyed by provider, mood and text. */
 export function cachedTts(provider: TtsProvider, dir: string): TtsProvider {
   const ready = mkdir(dir, { recursive: true });
-  return {
+  const cached: TtsProvider = {
     name: provider.name,
-    async synthesize(text, mood) {
+    async synthesize(text, mood, voice) {
       await ready;
       const key = createHash("sha256")
-        .update(`${provider.name}\n${mood ?? ""}\n${text}`)
+        .update(`${provider.name}\n${voice ?? ""}\n${mood ?? ""}\n${text}`)
         .digest("hex");
       const file = join(dir, `${key}.audio`);
-      if (existsSync(file)) return { audio: await readFile(file), contentType: "audio/mpeg" };
-      const out = await provider.synthesize(text, mood);
+      const typeFile = join(dir, `${key}.type`);
+      if (existsSync(file)) {
+        const contentType = existsSync(typeFile)
+          ? (await readFile(typeFile, "utf8")).trim()
+          : "audio/mpeg";
+        return { audio: await readFile(file), contentType };
+      }
+      const out = await provider.synthesize(text, mood, voice);
+      await writeFile(typeFile, out.contentType);
       await writeFile(file, out.audio);
       return out;
     },
   };
+  if (provider.warm) cached.warm = () => provider.warm!();
+  return cached;
 }
 
+/**
+ * The server's storyteller voice. Kokoro by default (free, runs here);
+ * ElevenLabs if chosen with a key; "browser" or "off" leaves it to each device.
+ */
 export function ttsFromEnv(): TtsProvider | null {
-  const want =
-    process.env.TTS_PROVIDER ?? (process.env.ELEVENLABS_API_KEY ? "elevenlabs" : "browser");
+  const want = (process.env.TTS_PROVIDER ?? "kokoro").toLowerCase();
   if (want === "elevenlabs" && process.env.ELEVENLABS_API_KEY)
     return new ElevenLabsTts({
       apiKey: process.env.ELEVENLABS_API_KEY,
       ...(process.env.ELEVENLABS_VOICE_ID ? { voiceId: process.env.ELEVENLABS_VOICE_ID } : {}),
       ...(process.env.ELEVENLABS_MODEL ? { model: process.env.ELEVENLABS_MODEL } : {}),
     });
-  return null;
+  if (want === "browser" || want === "off" || want === "none") return null;
+  const dtype = process.env.KOKORO_DTYPE;
+  return new KokoroTts({
+    ...(process.env.KOKORO_VOICE ? { voice: process.env.KOKORO_VOICE } : {}),
+    ...(dtype === "fp32" || dtype === "fp16" || dtype === "q8" || dtype === "q4" ? { dtype } : {}),
+  });
 }
