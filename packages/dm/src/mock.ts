@@ -61,7 +61,7 @@ export class MockDm implements DmProvider {
     // 1. Opening.
     if (!s.scene) {
       return turn(
-        `Rain hammers the roof of the old Tallow Mill as ${party} shelter beneath its beams. The miller, pale and shaking, points at a trapdoor slick with river water. "My daughter went down after the singing," she whispers. "That was last night. The singing hasn't stopped." Faintly, from below, a voice hums a tune with no words.`,
+        `Rain hammers the roof of the old Tallow Mill as ${party} ${names.length > 1 ? "shelter" : "shelters"} beneath its beams. The miller, pale and shaking, points at a trapdoor slick with river water. "My daughter went down after the singing," she whispers. "That was last night. The singing hasn't stopped." Faintly, from below, a voice hums a tune with no words.`,
         [
           {
             type: "set_scene",

@@ -6,7 +6,9 @@ export type Route =
   | { name: "sheet"; id: string }
   | { name: "library" }
   | { name: "tables" }
-  | { name: "table"; id: string };
+  | { name: "table"; id: string }
+  | { name: "join"; code: string }
+  | { name: "tv"; id: string };
 
 function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -15,6 +17,8 @@ function parse(hash: string): Route {
   if (parts[0] === "library") return { name: "library" };
   if (parts[0] === "tables") return { name: "tables" };
   if (parts[0] === "table" && parts[1]) return { name: "table", id: decodeURIComponent(parts[1]) };
+  if (parts[0] === "join") return { name: "join", code: decodeURIComponent(parts[1] ?? "") };
+  if (parts[0] === "tv" && parts[1]) return { name: "tv", id: decodeURIComponent(parts[1]) };
   return { name: "home" };
 }
 
@@ -46,6 +50,10 @@ export function href(r: Route): string {
       return "#/tables";
     case "table":
       return `#/table/${encodeURIComponent(r.id)}`;
+    case "join":
+      return r.code ? `#/join/${encodeURIComponent(r.code)}` : "#/join";
+    case "tv":
+      return `#/tv/${encodeURIComponent(r.id)}`;
   }
 }
 

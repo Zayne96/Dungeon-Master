@@ -11,6 +11,8 @@ import { Sheet } from "./screens/Sheet";
 import { Library } from "./screens/Library";
 import { Tables } from "./screens/Tables";
 import { Table } from "./screens/Table";
+import { Join } from "./screens/Join";
+import { Tv } from "./screens/Tv";
 import { Crest } from "./brand/Logo";
 
 export function App() {
@@ -23,7 +25,18 @@ export function App() {
   }, [settings]);
 
   const key =
-    route.name === "sheet" || route.name === "table" ? `${route.name}-${route.id}` : route.name;
+    route.name === "sheet" || route.name === "table" || route.name === "tv"
+      ? `${route.name}-${route.id}`
+      : route.name;
+
+  // The TV is the whole screen: no menus, no dice tray.
+  if (route.name === "tv")
+    return (
+      <DiceProvider>
+        <Tv key={key} id={route.id} />
+        <DiceStage />
+      </DiceProvider>
+    );
 
   return (
     <DiceProvider>
@@ -48,7 +61,11 @@ export function App() {
             </a>
             <a
               href={href({ name: "tables" })}
-              aria-current={route.name === "tables" || route.name === "table" ? "page" : undefined}
+              aria-current={
+                route.name === "tables" || route.name === "table" || route.name === "join"
+                  ? "page"
+                  : undefined
+              }
             >
               Play
             </a>
@@ -75,6 +92,7 @@ export function App() {
               {route.name === "library" && <Library />}
               {route.name === "tables" && <Tables />}
               {route.name === "table" && <Table id={route.id} />}
+              {route.name === "join" && <Join code={route.code} />}
             </motion.div>
           </AnimatePresence>
         </main>

@@ -2,12 +2,10 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { deriveSheet } from "@dnd/rules-engine";
 import { Frame, Divider } from "../components/Frame";
-import { Token } from "../components/Sigil";
+import { HeroPicker } from "../components/HeroPicker";
 import { characterStore, packStore, useRuleset } from "../state/stores";
 import { href, navigate } from "../state/router";
 import { createTable, deleteTable, tableStore, useGameServer } from "../state/tables";
-import { initialsOf } from "./Creator";
-import { defaultToken } from "./creator-logic";
 
 const PREMISES = [
   {
@@ -45,6 +43,7 @@ export function Tables() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   async function begin() {
     setBusy(true);
@@ -96,6 +95,14 @@ export function Tables() {
                   >
                     Return to the table
                   </a>
+                  <a
+                    className="btn small ghost on-parchment"
+                    href={href({ name: "tv", id: t.id })}
+                    style={{ textDecoration: "none" }}
+                    title="Show the shared board on a TV"
+                  >
+                    TV
+                  </a>
                   {confirmDelete === t.id ? (
                     <button
                       className="btn small ghost on-parchment"
@@ -115,6 +122,38 @@ export function Tables() {
               </div>
             ))}
           </div>
+        </Frame>
+      )}
+
+      {server.url && (
+        <Frame>
+          <h2 className="display" style={{ textAlign: "center" }}>
+            Join a table
+          </h2>
+          <Divider />
+          <form
+            className="join-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (code.length === 4) navigate({ name: "join", code });
+            }}
+          >
+            <input
+              className="ink-input room-code-input"
+              aria-label="Room code"
+              placeholder="CODE"
+              value={code}
+              maxLength={4}
+              autoCapitalize="characters"
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
+            />
+            <button className="btn primary" disabled={code.length !== 4}>
+              Join
+            </button>
+          </form>
+          <p className="flavour" style={{ textAlign: "center", marginBottom: 0 }}>
+            Someone else is hosting? Enter the room code from their screen, or scan its QR code.
+          </p>
         </Frame>
       )}
 
@@ -173,41 +212,7 @@ export function Tables() {
               <div className="small-caps muted" style={{ marginBottom: 6 }}>
                 Heroes at the table
               </div>
-              <div className="card-grid">
-                {heroes.map((h) => {
-                  let line = "";
-                  try {
-                    const s = deriveSheet(h, ruleset);
-                    line = `Level ${h.level} ${s.race.name} ${s.class.name}`;
-                  } catch {
-                    line = "Missing content pack";
-                  }
-                  const on = chosen.includes(h.id);
-                  const ok = playable.includes(h);
-                  return (
-                    <button
-                      key={h.id}
-                      className="choice-card"
-                      aria-pressed={on}
-                      disabled={!ok}
-                      onClick={() =>
-                        setChosen((c) => (on ? c.filter((x) => x !== h.id) : [...c, h.id]))
-                      }
-                      style={{ display: "flex", gap: 10, alignItems: "center", textAlign: "left" }}
-                    >
-                      <Token
-                        style={h.token ?? defaultToken(h.classId)}
-                        size={48}
-                        initials={initialsOf(h.name)}
-                      />
-                      <div>
-                        <h3>{h.name}</h3>
-                        <p className="flavour">{line}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <HeroPicker heroes={heroes} ruleset={ruleset} chosen={chosen} onChange={setChosen} />
             </div>
             <div>
               <div className="small-caps muted" style={{ marginBottom: 6 }}>

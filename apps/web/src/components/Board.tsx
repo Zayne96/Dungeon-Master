@@ -60,6 +60,36 @@ export function visibleSet(m: GameMap, s: CampaignState, pos: Record<string, Pt>
   return vis;
 }
 
+/** The part of the map worth showing: everything explored plus a margin, never too tight. */
+function framing(map: GameMap, explored: Set<string>, tokens: Pt[]) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  const take = (x: number, y: number) => {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  };
+  for (const k of explored) {
+    const [x, y] = k.split(",").map(Number) as [number, number];
+    take(x, y);
+  }
+  for (const t of tokens) take(t.x, t.y);
+  if (x0 === Infinity) return { x: 0, y: 0, w: map.width, h: map.height };
+  const pad = 3;
+  let w = Math.max(20, x1 - x0 + 1 + pad * 2);
+  let h = Math.max(13, y1 - y0 + 1 + pad * 2);
+  w = Math.min(w, map.width);
+  h = Math.min(h, map.height);
+  const cx = (x0 + x1 + 1) / 2;
+  const cy = (y0 + y1 + 1) / 2;
+  const x = Math.max(0, Math.min(map.width - w, Math.round(cx - w / 2)));
+  const y = Math.max(0, Math.min(map.height - h, Math.round(cy - h / 2)));
+  return { x, y, w, h };
+}
+
 export function Board({
   map,
   state,
@@ -68,6 +98,7 @@ export function Board({
   stepsFor,
   onMove,
   compact = false,
+  fit = false,
 }: {
   map: GameMap;
   state: CampaignState;
@@ -78,19 +109,28 @@ export function Board({
   stepsFor: (id: string) => number;
   onMove: (id: string, to: Pt, revealed: [number, number][]) => void;
   compact?: boolean;
+  /** Fit the whole map in the space given (the TV), instead of scrolling. */
+  fit?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const base = useRef<HTMLCanvasElement>(null);
   const fog = useRef<HTMLCanvasElement>(null);
-  const [width, setWidth] = useState(800);
-  // Big enough to read and tap; the board scrolls when it is wider than the view.
-  const cell = Math.max(compact ? 14 : 30, Math.floor(width / map.width));
+  const [size, setSize] = useState({ w: 800, h: 600 });
   const pos = useMemo(() => boardPositions(map, state), [map, state]);
   const visible = useMemo(() => visibleSet(map, state, pos), [map, state, pos]);
   const explored = useMemo(
     () => new Set([...Object.keys(state.fog), ...visible]),
     [state.fog, visible],
   );
+  // On the TV the camera frames what the party has seen, and grows with it.
+  const frame = useMemo(
+    () => (fit ? framing(map, explored, Object.values(pos)) : null),
+    [fit, map, explored, pos],
+  );
+  // Big enough to read and tap; the board scrolls when it is wider than the view.
+  const cell = frame
+    ? Math.min(72, Math.max(8, Math.floor(Math.min(size.w / frame.w, size.h / frame.h))))
+    : Math.max(compact ? 14 : 30, Math.floor(size.w / map.width));
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<Pt | null>(null);
   const active =
@@ -101,7 +141,9 @@ export function Board({
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    const ro = new ResizeObserver(([e]) =>
+      setSize({ w: e!.contentRect.width, h: e!.contentRect.height }),
+    );
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -136,7 +178,17 @@ export function Board({
     .find(Boolean);
   useEffect(() => {
     const el = wrap.current;
-    if (!el || !firstHero) return;
+    if (!el || !frame) return;
+    el.scrollTo({
+      // The surface carries half a view of margin on every side, so any spot can be centred.
+      left: (frame.x + frame.w / 2) * cell,
+      top: (frame.y + frame.h / 2) * cell,
+      behavior: "smooth",
+    });
+  }, [frame, cell]);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || !firstHero || fit) return;
     el.scrollTo({
       left: firstHero.x * cell - el.clientWidth / 2,
       top: firstHero.y * cell - el.clientHeight / 2,
@@ -169,10 +221,14 @@ export function Board({
   };
 
   return (
-    <div ref={wrap} className={`board ${compact ? "compact" : ""}`}>
+    <div ref={wrap} className={`board ${compact ? "compact" : ""} ${fit ? "fit" : ""}`}>
       <div
         className="board-surface"
-        style={{ width: map.width * cell, height: map.height * cell }}
+        style={{
+          width: map.width * cell,
+          height: map.height * cell,
+          ...(fit ? { margin: `${size.h / 2}px ${size.w / 2}px` } : {}),
+        }}
         onMouseMove={(e) => setHover(cellFromEvent(e))}
         onMouseLeave={() => setHover(null)}
         onClick={(e) => {

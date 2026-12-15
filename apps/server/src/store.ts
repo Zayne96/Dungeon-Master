@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Character, GameEvent } from "@dnd/rules-engine";
 import type { EventStore } from "@dnd/dm";
+import { SubscriberFile } from "./push.js";
 
 export interface CampaignMeta {
   id: string;
@@ -44,6 +45,12 @@ export class CampaignFiles {
   }
   events(id: string) {
     return new JsonlStore(join(this.dir, `${id}.jsonl`));
+  }
+  subscribers(id: string) {
+    return new SubscriberFile(join(this.dir, `${id}.subs.json`));
+  }
+  get root() {
+    return this.dir;
   }
   async saveMeta(meta: CampaignMeta) {
     await writeFile(join(this.dir, `${meta.id}.meta.json`), JSON.stringify(meta, null, 2));

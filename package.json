@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @dnd/web dev",
+    "serve": "pnpm --filter @dnd/web build && pnpm --filter @dnd/server start",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",

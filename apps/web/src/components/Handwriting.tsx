@@ -11,20 +11,31 @@ export function Handwriting({ text, animate = true }: { text: string; animate?: 
   if (!animate || !motionOk) return <span className="hand">{text}</span>;
   const chars = [...text];
   const per = Math.min(0.045, 2.2 / Math.max(chars.length, 1));
+  // Letters animate one by one, but words stay whole so lines wrap between them.
+  let index = 0;
+  const words = text.split(/(\s+)/);
   return (
     <span className="hand" aria-label={text}>
-      {chars.map((ch, i) => (
-        <motion.span
-          key={i}
-          aria-hidden="true"
-          initial={{ opacity: 0, filter: "blur(1.5px)", y: -1 }}
-          animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
-          transition={{ delay: i * per, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          style={{ whiteSpace: "pre" }}
-        >
-          {ch}
-        </motion.span>
-      ))}
+      {words.map((word, w) => {
+        const start = index;
+        index += [...word].length;
+        if (/^\s+$/.test(word)) return <span key={w}> </span>;
+        return (
+          <span key={w} aria-hidden="true" style={{ whiteSpace: "nowrap" }}>
+            {[...word].map((ch, i) => (
+              <motion.span
+                key={i}
+                initial={{ opacity: 0, filter: "blur(1.5px)", y: -1 }}
+                animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
+                transition={{ delay: (start + i) * per, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                style={{ display: "inline-block" }}
+              >
+                {ch}
+              </motion.span>
+            ))}
+          </span>
+        );
+      })}
     </span>
   );
 }

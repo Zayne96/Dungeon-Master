@@ -7,12 +7,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync, createReadStream, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
+import { networkInterfaces } from "node:os";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import { deriveSheet, fixedFaces, type Character, type GameEvent } from "@dnd/rules-engine";
 import { defaultRuleset, parsePack, type ContentPack } from "@dnd/content";
-import { GameTable, rollForRequest, type DmProvider } from "@dnd/dm";
+import { GameTable, rollForRequest, waitingOn, type DmProvider } from "@dnd/dm";
 import { CampaignFiles, type CampaignMeta } from "./store.js";
+import { subscriptionSchema, type PushSender } from "./push.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -20,6 +22,10 @@ interface Live {
   meta: CampaignMeta;
   table: GameTable;
   sockets: Set<WebSocket>;
+  /** The last thing players were nudged about, so each wait is announced once. */
+  lastNudge: string | null;
+  /** The hero who acted last; they are not nudged about their own move. */
+  lastActor: string | null;
 }
 
 export interface ServerOptions {
@@ -27,6 +33,8 @@ export interface ServerOptions {
   provider: DmProvider;
   /** Built web app to serve (apps/web/dist). */
   webDir?: string;
+  /** Web Push for turn reminders; omitted when the server has no keys. */
+  push?: { publicKey: string; send: PushSender };
 }
 
 const characterSchema = z.looseObject({
@@ -57,6 +65,11 @@ const bodies = {
     faces: z.array(z.number().int().min(1).max(100)).max(40).optional(),
   }),
   undo: z.object({ eventId: z.string() }),
+  subscribe: z.object({
+    characterIds: z.array(z.string().max(80)).min(1).max(8),
+    subscription: subscriptionSchema,
+  }),
+  unsubscribe: z.object({ endpoint: z.string().max(2000) }),
   move: z.object({
     id: z.string(),
     x: z.number().int().min(0).max(500),
@@ -95,7 +108,7 @@ export function createGameServer(opts: ServerOptions) {
       store: files.events(id),
       sheets: () => entry.meta.heroes.map((h) => deriveSheet(h, rules)),
     });
-    const entry: Live = { meta, table, sockets: new Set() };
+    const entry: Live = { meta, table, sockets: new Set(), lastNudge: null, lastActor: null };
     await table.load();
     table.subscribe((events) => broadcast(entry, { type: "events", events }));
     live.set(id, entry);
@@ -124,7 +137,45 @@ export function createGameServer(opts: ServerOptions) {
           thinking: false,
           rejected: entry.table.lastRejected.map((r) => r.reason),
         });
+        void nudge(entry).catch((err: unknown) =>
+          console.warn(`Turn reminder failed: ${(err as Error).message}`),
+        );
       });
+  }
+
+  /** Tells the heroes the table now waits on, on every device they asked to be told on. */
+  async function nudge(entry: Live) {
+    if (!opts.push) return;
+    const state = entry.table.state;
+    const w = waitingOn(state, entry.table.busy);
+    if (w.kind === "dm") return;
+    const lastNarration = [...entry.table.events].reverse().find((e) => e.type === "narration");
+    const key = w.kind === "anyone" ? `${w.key}:${lastNarration?.id ?? ""}` : w.key;
+    if (key === entry.lastNudge) return;
+    entry.lastNudge = key;
+    const subsFile = files.subscribers(entry.meta.id);
+    const subs = await subsFile.load();
+    const snippet =
+      lastNarration?.type === "narration"
+        ? lastNarration.text.length > 140
+          ? `${lastNarration.text.slice(0, 137).trimEnd()}…`
+          : lastNarration.text
+        : w.reason;
+    for (const sub of subs) {
+      const mine = sub.characterIds.filter((id) => w.heroIds.includes(id));
+      if (!mine.length) continue;
+      // In free play, the player who just acted already knows.
+      if (w.kind === "anyone" && entry.lastActor && sub.characterIds.includes(entry.lastActor))
+        continue;
+      const name = state.party[mine[0]!]?.name ?? "Adventurer";
+      const result = await opts.push.send(sub.subscription, {
+        title: w.kind === "anyone" ? entry.meta.name : `${name}, you're up`,
+        body: w.kind === "anyone" ? snippet : w.reason,
+        url: `/#/join/${entry.meta.code}`,
+        tag: `table-${entry.meta.id}`,
+      });
+      if (result.gone) await subsFile.remove(sub.subscription.endpoint);
+    }
   }
 
   async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -187,12 +238,26 @@ export function createGameServer(opts: ServerOptions) {
 
   async function api(req: IncomingMessage, res: ServerResponse, path: string[]) {
     const method = req.method ?? "GET";
-    if (path[0] === "health") return send(res, 200, { ok: true, dm: opts.provider.name });
+    if (path[0] === "health") {
+      // Addresses other devices on the network can use, for invite links made on this computer.
+      const port = /:(\d+)$/.exec(req.headers.host ?? "")?.[1];
+      const lan = Object.values(networkInterfaces())
+        .flatMap((l) => l ?? [])
+        .filter((a) => a.family === "IPv4" && !a.internal)
+        .map((a) => `http://${a.address}${port ? `:${port}` : ""}`);
+      return send(res, 200, { ok: true, dm: opts.provider.name, push: Boolean(opts.push), lan });
+    }
+    if (path[0] === "push") return send(res, 200, { publicKey: opts.push?.publicKey ?? null });
     if (path[0] === "join" && path[1]) {
       await ready;
       const meta = (await files.list()).find((m) => m.code === path[1]!.toUpperCase());
       return meta
-        ? send(res, 200, { id: meta.id, name: meta.name })
+        ? send(res, 200, {
+            id: meta.id,
+            name: meta.name,
+            code: meta.code,
+            heroes: meta.heroes.map((h) => ({ id: h.id, name: h.name })),
+          })
         : send(res, 404, { error: "No table with that code" });
     }
     if (path[0] !== "campaigns") return send(res, 404, { error: "Not found" });
@@ -254,6 +319,7 @@ export function createGameServer(opts: ServerOptions) {
         deriveSheet(c, rulesFor(entry.meta));
         entry.meta.heroes = [...entry.meta.heroes.filter((h) => h.id !== c.id), c];
         await files.saveMeta(entry.meta);
+        broadcast(entry, { type: "meta", meta: entry.meta });
         if (!entry.table.state.party[c.id]) await entry.table.append([joinEvent(entry.meta, c)]);
         return send(res, 200, { ok: true });
       }
@@ -270,6 +336,7 @@ export function createGameServer(opts: ServerOptions) {
             via: b.via,
           },
         ]);
+        entry.lastActor = b.characterId;
         kickDm(entry);
         return send(res, 202, { ok: true });
       }
@@ -288,6 +355,7 @@ export function createGameServer(opts: ServerOptions) {
           b.faces?.length ? fixedFaces(...b.faces) : Math.random,
         );
         if (e.length) await entry.table.append(e);
+        entry.lastActor = p.characterId;
         kickDm(entry);
         return send(res, 202, { ok: true });
       }
@@ -305,6 +373,16 @@ export function createGameServer(opts: ServerOptions) {
             ? [{ type: "fog.revealed" as const, actor: b.id, cells: b.revealed }]
             : []),
         ]);
+        return send(res, 200, { ok: true });
+      }
+      case "subscribe": {
+        const b = parse(bodies.subscribe, body);
+        await files.subscribers(entry.meta.id).add({ ...b, addedAt: new Date().toISOString() });
+        return send(res, 200, { ok: true });
+      }
+      case "unsubscribe": {
+        const b = parse(bodies.unsubscribe, body);
+        await files.subscribers(entry.meta.id).remove(b.endpoint);
         return send(res, 200, { ok: true });
       }
       case "dm":

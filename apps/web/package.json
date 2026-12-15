@@ -22,6 +22,7 @@
     "@fontsource/im-fell-english": "^5.3.1",
     "cannon-es": "^0.20.0",
     "motion": "^12.43.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"

@@ -9,7 +9,7 @@ import {
   type GameEvent,
   type RollEvent,
 } from "@dnd/rules-engine";
-import { liveEvents } from "@dnd/dm";
+import { liveEvents, waitingOn } from "@dnd/dm";
 import { Frame, Divider } from "../components/Frame";
 import { InkReveal } from "../components/Ink";
 import { Handwriting } from "../components/Handwriting";
@@ -17,12 +17,21 @@ import { RollFaces, describeRoll } from "../components/DiceTray";
 import { Token } from "../components/Sigil";
 import { characterStore, settingsStore, useRuleset } from "../state/stores";
 import { href } from "../state/router";
-import { tableStore, useSnapshot, useTableClient, type TableClient } from "../state/tables";
+import {
+  tableStore,
+  useJoinUrl,
+  useSnapshot,
+  useTableClient,
+  type TableClient,
+  type TableMeta,
+} from "../state/tables";
+import { isSubscribed, pushSupport, subscribeToTurns, unsubscribeFromTurns } from "../state/push";
+import { QrCode } from "../components/QrCode";
 import { browserNarrator, useSpeechInput } from "../state/voice";
 import { initialsOf } from "./Creator";
 import { defaultToken } from "./creator-logic";
 
-function HpBar({ c }: { c: Combatant }) {
+export function HpBar({ c }: { c: Combatant }) {
   const pct = Math.max(0, Math.min(1, c.hp.current / Math.max(1, c.hp.max)));
   const tone = pct > 0.5 ? "var(--verdant)" : pct > 0.2 ? "var(--gold-500)" : "var(--blood-bright)";
   return (
@@ -47,7 +56,7 @@ function HpBar({ c }: { c: Combatant }) {
   );
 }
 
-function StoryLine({
+export function StoryLine({
   e,
   fresh,
   nameOf,
@@ -286,8 +295,14 @@ export function Table({ id }: { id: string }) {
   const { ruleset } = useRuleset();
   const client = useTableClient(meta, ruleset);
   const snap = useSnapshot(client);
-  const heroes = characterStore.use();
+  const ownHeroes = characterStore.use();
+  // Heroes played from other phones come from the server's roster.
+  const heroes = useMemo(
+    () => [...ownHeroes, ...snap.roster.filter((r) => !ownHeroes.some((h) => h.id === r.id))],
+    [ownHeroes, snap.roster],
+  );
   const settings = settingsStore.use();
+  const [inviteOpen, setInviteOpen] = useState(false);
   const s = snap.state;
   const events = useMemo(() => liveEvents(snap.events), [snap.events]);
   const nameOf = useCallback(
@@ -329,6 +344,32 @@ export function Table({ id }: { id: string }) {
   useEffect(() => {
     if (inCombat) setView("map");
   }, [inCombat]);
+
+  // Whose move is it? Tell this player when it is theirs, even in a background tab.
+  const waiting = waitingOn(s, snap.thinking);
+  const myMove =
+    !!meta && waiting.kind !== "dm" && waiting.heroIds.some((h) => meta.heroIds.includes(h));
+  const myUrgentMove = myMove && waiting.kind !== "anyone";
+  useEffect(() => {
+    const base = meta ? `${meta.name} · D&D Digital` : "D&D Digital";
+    document.title = myUrgentMove ? `● Your move · ${base}` : base;
+    return () => {
+      document.title = "D&D Digital";
+    };
+  }, [myUrgentMove, meta]);
+  const nudged = useRef<string | null>(null);
+  useEffect(() => {
+    if (!myUrgentMove || nudged.current === waiting.key) return;
+    nudged.current = waiting.key;
+    if (!document.hidden) return;
+    navigator.vibrate?.([120, 60, 120]);
+    if ("Notification" in window && Notification.permission === "granted" && meta)
+      try {
+        new Notification(`${meta.name}: your move`, { body: waiting.reason, tag: meta.id });
+      } catch {
+        /* some phones only allow notifications from the service worker */
+      }
+  }, [myUrgentMove, waiting.key, waiting.reason, meta]);
 
   const feedEnd = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -393,12 +434,25 @@ export function Table({ id }: { id: string }) {
               </div>
             )}
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {meta.code && (
-              <span className="tag" title="Room code: other phones and the TV join with this">
+              <button
+                className="btn small ghost"
+                onClick={() => setInviteOpen((o) => !o)}
+                aria-expanded={inviteOpen}
+                title="Room code: other phones and the TV join with this"
+              >
                 Room {meta.code}
-              </span>
+              </button>
             )}
+            <a
+              className="btn small ghost"
+              href={href({ name: "tv", id: meta.id })}
+              title="Show the shared board on a TV or big screen"
+            >
+              📺 TV view
+            </a>
+            {meta.mode === "remote" && <ReminderToggle meta={meta} />}
             {!snap.connected && <span className="tag red">Reconnecting…</span>}
             <button
               className="btn small ghost"
@@ -410,6 +464,18 @@ export function Table({ id }: { id: string }) {
             </button>
           </div>
         </header>
+        <AnimatePresence>
+          {inviteOpen && meta.code && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              style={{ overflow: "hidden" }}
+            >
+              <Invite meta={meta} />
+            </motion.div>
+          )}
+        </AnimatePresence>
         {map && (
           <div className="view-tabs" role="tablist" aria-label="View">
             {(["story", "map"] as const).map((v) => (
@@ -497,6 +563,15 @@ export function Table({ id }: { id: string }) {
             </motion.div>
           ))}
         </AnimatePresence>
+        {!snap.thinking && waiting.kind !== "dm" && (
+          <div className={`waiting-line small-caps${myUrgentMove ? " mine" : ""}`}>
+            {waiting.kind === "roll"
+              ? `${waiting.heroIds.map(nameOf).join(" and ")} to roll`
+              : waiting.kind === "turn"
+                ? `${nameOf(waiting.heroIds[0]!)}'s turn${myUrgentMove ? ": your move" : ""}`
+                : "Anyone may act"}
+          </div>
+        )}
         <Composer
           client={client}
           heroIds={meta.heroIds}
@@ -522,13 +597,17 @@ export function Table({ id }: { id: string }) {
                   />
                 )}
                 <div style={{ flex: 1 }}>
-                  <a
-                    href={href({ name: "sheet", id: c.id })}
-                    className="display"
-                    style={{ color: "var(--parchment-50)", textDecoration: "none" }}
-                  >
-                    {c.name}
-                  </a>
+                  {meta.heroIds.includes(c.id) ? (
+                    <a
+                      href={href({ name: "sheet", id: c.id })}
+                      className="display"
+                      style={{ color: "var(--parchment-50)", textDecoration: "none" }}
+                    >
+                      {c.name}
+                    </a>
+                  ) : (
+                    <span className="display">{c.name}</span>
+                  )}
                   <HpBar c={c} />
                   <div className="small-caps" style={{ fontSize: "0.68rem", opacity: 0.7 }}>
                     {c.xp ?? 0} XP · {c.gold ?? 0} gp
@@ -594,5 +673,59 @@ export function Table({ id }: { id: string }) {
         )}
       </aside>
     </div>
+  );
+}
+
+function Invite({ meta }: { meta: TableMeta }) {
+  const url = useJoinUrl(meta);
+  return (
+    <div className="invite leather-panel">
+      {url && <QrCode text={url} size={140} label="Scan to join this table" />}
+      <div>
+        <div className="small-caps muted">Room code</div>
+        <div className="display invite-code">{meta.code}</div>
+        <p className="flavour on-dark" style={{ margin: "4px 0" }}>
+          Friends scan this, or open <strong>{url?.replace(/#.*$/, "") ?? meta.server}</strong> and
+          enter the code. Open the TV view on the big screen.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ReminderToggle({ meta }: { meta: TableMeta }) {
+  const [on, setOn] = useState(() => isSubscribed(meta));
+  const [note, setNote] = useState<string | null>(null);
+  const support = pushSupport();
+  if (support === "unsupported") return null;
+  return (
+    <>
+      <button
+        className="btn small ghost"
+        aria-pressed={on}
+        title={
+          support === "insecure"
+            ? "Reminders need a secure (https) address"
+            : "Get a notification when it is your move"
+        }
+        onClick={async () => {
+          setNote(null);
+          try {
+            if (on) {
+              await unsubscribeFromTurns(meta);
+              setOn(false);
+            } else {
+              await subscribeToTurns(meta);
+              setOn(true);
+            }
+          } catch (e) {
+            setNote((e as Error).message);
+          }
+        }}
+      >
+        {on ? "🔔 Reminders on" : "🔕 Remind me"}
+      </button>
+      {note && <span className="tag red">{note}</span>}
+    </>
   );
 }

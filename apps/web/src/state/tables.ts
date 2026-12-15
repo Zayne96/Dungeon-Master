@@ -40,6 +40,8 @@ export interface TableSnapshot {
   thinking: boolean;
   error: string | null;
   connected: boolean;
+  /** Every hero at the table, including those played from other devices. */
+  roster: Character[];
 }
 
 export interface TableClient {
@@ -80,6 +82,7 @@ abstract class BaseClient implements TableClient {
     thinking: false,
     error: null,
     connected: true,
+    roster: [],
   };
   private listeners = new Set<() => void>();
   snapshot() {
@@ -120,6 +123,7 @@ export class LocalClient extends BaseClient {
       sheets: () => heroesFor(meta).map((h) => deriveSheet(h, rules)),
     });
     this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));
+    this.set({ roster: heroesFor(meta) });
     void this.table.load().then(() => {
       this.set({ events: this.table.events, state: this.table.state });
       return this.dm();
@@ -190,7 +194,8 @@ export class RemoteClient extends BaseClient {
     };
     ws.onmessage = (m) => {
       const msg = JSON.parse(String(m.data)) as
-        | { type: "snapshot"; events: GameEvent[]; busy: boolean }
+        | { type: "snapshot"; events: GameEvent[]; busy: boolean; meta: { heroes: Character[] } }
+        | { type: "meta"; meta: { heroes: Character[] } }
         | { type: "events"; events: GameEvent[] }
         | { type: "dm"; thinking: boolean }
         | { type: "error"; message: string };
@@ -199,7 +204,9 @@ export class RemoteClient extends BaseClient {
           events: msg.events,
           state: foldEvents(msg.events, this.meta.id),
           thinking: msg.busy,
+          roster: msg.meta.heroes,
         });
+      else if (msg.type === "meta") this.set({ roster: msg.meta.heroes });
       else if (msg.type === "events") {
         const events = [...this.snap.events, ...msg.events];
         const state = msg.events.some((e) => e.type === "event.undone")
@@ -273,6 +280,7 @@ const EMPTY: TableSnapshot = {
   thinking: false,
   error: null,
   connected: false,
+  roster: [],
 };
 
 export function useSnapshot(client: TableClient | null): TableSnapshot {
@@ -284,11 +292,21 @@ export function useSnapshot(client: TableClient | null): TableSnapshot {
 }
 
 /** The server this page can reach: the configured one, or the page's own origin when the server hosts the app. */
-export function useGameServer(): { url: string | null; dm: string | null } {
+export interface ServerInfo {
+  url: string | null;
+  dm: string | null;
+  push: boolean;
+  /** False until the search for a server has finished. */
+  checked: boolean;
+}
+
+export function useGameServer(): ServerInfo {
   const { serverUrl } = settingsStore.use();
-  const [found, setFound] = useState<{ url: string | null; dm: string | null }>({
+  const [found, setFound] = useState<ServerInfo>({
     url: null,
     dm: null,
+    push: false,
+    checked: false,
   });
   useEffect(() => {
     const candidates = [
@@ -303,14 +321,21 @@ export function useGameServer(): { url: string | null; dm: string | null } {
             signal: AbortSignal.timeout(2500),
           });
           if (res.ok) {
-            const j = (await res.json()) as { dm: string };
-            if (live) setFound({ url: c.replace(/\/$/, ""), dm: j.dm });
+            const j = (await res.json()) as { dm: string; push?: boolean };
+            if (live)
+              setFound({
+                url: c.replace(/\/$/, ""),
+                dm: j.dm,
+                push: Boolean(j.push),
+                checked: true,
+              });
             return;
           }
         } catch {
           /* not reachable: try the next */
         }
       }
+      if (live) setFound((f) => ({ ...f, checked: true }));
     })();
     return () => {
       live = false;
@@ -387,4 +412,102 @@ export async function createTable(opts: {
 export function deleteTable(id: string) {
   tableStore.set((all) => all.filter((t) => t.id !== id));
   localStorage.removeItem(eventsKey(id));
+}
+
+export interface RemoteTableInfo {
+  id: string;
+  name: string;
+  code: string;
+  heroes: { id: string; name: string }[];
+}
+
+/** Looks up a room code on the game server. */
+export async function lookupCode(server: string, code: string): Promise<RemoteTableInfo> {
+  const res = await fetch(`${server}/api/join/${encodeURIComponent(code.trim().toUpperCase())}`);
+  if (!res.ok)
+    throw new Error(
+      ((await res.json().catch(() => ({}))) as { error?: string }).error ??
+        "That room code was not found",
+    );
+  return (await res.json()) as RemoteTableInfo;
+}
+
+/** The seat this device already holds at a remote table, if any. */
+export function seatFor(server: string, remoteId: string): TableMeta | undefined {
+  return tableStore.get().find((t) => t.server === server && t.remoteId === remoteId);
+}
+
+/** Brings this device's heroes to a table on the game server, and remembers the seat. */
+export async function joinTable(
+  server: string,
+  info: RemoteTableInfo,
+  heroes: Character[],
+): Promise<TableMeta> {
+  for (const h of heroes) {
+    const res = await fetch(`${server}/api/campaigns/${info.id}/heroes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ character: h }),
+    });
+    if (!res.ok)
+      throw new Error(
+        ((await res.json().catch(() => ({}))) as { error?: string }).error ??
+          `Could not seat ${h.name}`,
+      );
+  }
+  const existing = seatFor(server, info.id);
+  const heroIds = [...new Set([...(existing?.heroIds ?? []), ...heroes.map((h) => h.id)])];
+  const meta: TableMeta = existing
+    ? { ...existing, heroIds }
+    : {
+        id: newId("table"),
+        name: info.name,
+        createdAt: new Date().toISOString(),
+        mode: "remote",
+        heroIds,
+        server,
+        remoteId: info.id,
+        code: info.code,
+      };
+  tableStore.set((all) => [meta, ...all.filter((t) => t.id !== meta.id)]);
+  return meta;
+}
+
+/** A watch-only view of a remote table, for the TV. Not saved. */
+export function spectatorMeta(server: string, info: RemoteTableInfo): TableMeta {
+  return {
+    id: `tv-${info.id}`,
+    name: info.name,
+    createdAt: new Date().toISOString(),
+    mode: "remote",
+    heroIds: [],
+    server,
+    remoteId: info.id,
+    code: info.code,
+  };
+}
+
+/**
+ * The address phones open to join: the game server's own page, straight to
+ * the room. A server reached as "localhost" is swapped for its network address.
+ */
+export function useJoinUrl(meta: TableMeta | undefined): string | null {
+  const server = meta?.server;
+  const [origin, setOrigin] = useState<string | null>(null);
+  useEffect(() => {
+    if (!server) return;
+    setOrigin(server);
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(server)) return;
+    let live = true;
+    fetch(`${server}/api/health`)
+      .then((r) => r.json() as Promise<{ lan?: string[] }>)
+      .then((j) => {
+        if (live && j.lan?.[0]) setOrigin(j.lan[0]);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [server]);
+  return origin && meta?.code ? `${origin}/#/join/${meta.code}` : null;
 }
