@@ -18,7 +18,9 @@ export interface RollEvent extends EventBase {
   type: "roll";
   label: string;
   /** Free-form dice (damage, ability scores) or a d20 test. */
-  result: { kind: "dice"; roll: RollResult } | { kind: "d20"; roll: D20Roll; dc?: number; success?: boolean };
+  result:
+    | { kind: "dice"; roll: RollResult }
+    | { kind: "d20"; roll: D20Roll; dc?: number; success?: boolean };
 }
 
 export interface NoteEvent extends EventBase {

@@ -1,0 +1,34 @@
+import { useMemo } from "react";
+import type { Character } from "@dnd/rules-engine";
+import { defaultRuleset, type ContentPack } from "@dnd/content";
+import { createPersistedStore } from "./persist";
+
+export const characterStore = createPersistedStore<Character[]>("dd.characters.v1", []);
+export const packStore = createPersistedStore<ContentPack[]>("dd.packs.v1", []);
+export const settingsStore = createPersistedStore("dd.settings.v1", {
+  reducedMotion: false,
+  textScale: 1,
+});
+
+export function useRuleset() {
+  const packs = packStore.use();
+  return useMemo(() => defaultRuleset(packs), [packs]);
+}
+
+export function saveCharacter(c: Character) {
+  characterStore.set((all) => {
+    const i = all.findIndex((x) => x.id === c.id);
+    if (i === -1) return [...all, c];
+    const copy = [...all];
+    copy[i] = c;
+    return copy;
+  });
+}
+
+export function deleteCharacter(id: string) {
+  characterStore.set((all) => all.filter((c) => c.id !== id));
+}
+
+export function newId(prefix = "pc") {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}

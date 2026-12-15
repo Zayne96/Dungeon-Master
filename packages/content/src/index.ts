@@ -11,7 +11,10 @@ import { originalsPack } from "./packs/originals.js";
 /** Packs shipped with the app, validated once at load. */
 export const BUILT_IN_PACKS: ContentPack[] = [srdPack, originalsPack].map((p) => {
   const r = parsePack(p);
-  if (!r.ok) throw new Error(`built-in pack ${p.id} is invalid: ${r.issues.map((i) => i.message).join("; ")}`);
+  if (!r.ok)
+    throw new Error(
+      `built-in pack ${p.id} is invalid: ${r.issues.map((i) => i.message).join("; ")}`,
+    );
   return r.pack;
 });
 

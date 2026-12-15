@@ -98,8 +98,16 @@ export interface Background {
 }
 
 export type WeaponProperty =
-  | "ammunition" | "finesse" | "heavy" | "light" | "loading" | "reach"
-  | "special" | "thrown" | "two-handed" | "versatile";
+  | "ammunition"
+  | "finesse"
+  | "heavy"
+  | "light"
+  | "loading"
+  | "reach"
+  | "special"
+  | "thrown"
+  | "two-handed"
+  | "versatile";
 
 interface ItemBase {
   id: Id;

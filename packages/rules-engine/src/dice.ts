@@ -52,7 +52,8 @@ export function parseDice(notation: string): DiceExpression {
       const n = Number(m[4]);
       const mode = m[3];
       const keepN = mode === "kh" || mode === "kl" ? n : count - n;
-      if (keepN < 0 || keepN > count) throw new DiceNotationError(`cannot ${mode}${n} from ${count} dice`);
+      if (keepN < 0 || keepN > count)
+        throw new DiceNotationError(`cannot ${mode}${n} from ${count} dice`);
       term.keep = { mode: mode === "kh" || mode === "dl" ? "kh" : "kl", n: keepN };
     }
     terms.push(term);
@@ -85,7 +86,10 @@ function faceSourceFrom(rng: Rng | FaceSource): FaceSource {
     : (sides: number) => Math.floor((rng as Rng)() * sides) + 1;
 }
 
-export function rollExpression(expr: DiceExpression, rng: Rng | FaceSource = defaultRng): RollResult {
+export function rollExpression(
+  expr: DiceExpression,
+  rng: Rng | FaceSource = defaultRng,
+): RollResult {
   const face = faceSourceFrom(rng);
   const terms: TermResult[] = expr.terms.map((term) => {
     if (term.kind === "const") return { term, dice: [], subtotal: term.sign * term.value };

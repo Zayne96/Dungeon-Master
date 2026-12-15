@@ -4,7 +4,10 @@ import type { FaceSource } from "./dice.js";
 export type RollMode = "normal" | "advantage" | "disadvantage";
 
 /** Advantage and disadvantage cancel out, no matter how many sources of each (PHB/SRD rule). */
-export function resolveRollMode(sources: { advantage?: number | boolean; disadvantage?: number | boolean }): RollMode {
+export function resolveRollMode(sources: {
+  advantage?: number | boolean;
+  disadvantage?: number | boolean;
+}): RollMode {
   const adv = Boolean(sources.advantage);
   const dis = Boolean(sources.disadvantage);
   if (adv && !dis) return "advantage";
@@ -35,7 +38,11 @@ export function rollD20(
   const modifier = opts.modifier ?? 0;
   const rolls = mode === "normal" ? [face(rng)] : [face(rng), face(rng)];
   const natural =
-    mode === "advantage" ? Math.max(...rolls) : mode === "disadvantage" ? Math.min(...rolls) : rolls[0]!;
+    mode === "advantage"
+      ? Math.max(...rolls)
+      : mode === "disadvantage"
+        ? Math.min(...rolls)
+        : rolls[0]!;
   return {
     mode,
     rolls,

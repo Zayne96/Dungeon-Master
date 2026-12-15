@@ -8,13 +8,15 @@ export interface PackIssue {
 }
 
 export type ParseResult =
-  | { ok: true; pack: ContentPack; issues: PackIssue[] }
-  | { ok: false; issues: PackIssue[] };
+  { ok: true; pack: ContentPack; issues: PackIssue[] } | { ok: false; issues: PackIssue[] };
 
 /** Validates untrusted JSON (e.g. a file the player imported) as a content pack. */
 export function parsePack(input: unknown): ParseResult {
   const res = packSchema.safeParse(input);
-  const packId = typeof input === "object" && input && "id" in input ? String((input as { id: unknown }).id) : "?";
+  const packId =
+    typeof input === "object" && input && "id" in input
+      ? String((input as { id: unknown }).id)
+      : "?";
   if (!res.success) {
     return {
       ok: false,
@@ -35,7 +37,12 @@ export function parsePack(input: unknown): ParseResult {
   })) {
     const ids = new Set<string>();
     for (const e of list) {
-      if (ids.has(e.id)) issues.push({ pack: pack.id, severity: "error", message: `duplicate ${kind} id "${e.id}"` });
+      if (ids.has(e.id))
+        issues.push({
+          pack: pack.id,
+          severity: "error",
+          message: `duplicate ${kind} id "${e.id}"`,
+        });
       ids.add(e.id);
     }
   }
@@ -58,11 +65,22 @@ export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
   const ruleset: Ruleset = { races: {}, classes: {}, backgrounds: {}, items: {} };
   const issues: PackIssue[] = [];
   for (const pack of packs) {
-    const source: SourceRef = { pack: pack.id, ...(pack.attribution ? { attribution: pack.attribution } : {}) };
-    const put = <T extends { id: string }>(map: Record<string, T & { source: SourceRef }>, e: T, kind: string) => {
+    const source: SourceRef = {
+      pack: pack.id,
+      ...(pack.attribution ? { attribution: pack.attribution } : {}),
+    };
+    const put = <T extends { id: string }>(
+      map: Record<string, T & { source: SourceRef }>,
+      e: T,
+      kind: string,
+    ) => {
       const prev = map[e.id];
       if (prev)
-        issues.push({ pack: pack.id, severity: "warning", message: `${kind} "${e.id}" overrides ${prev.source.pack}` });
+        issues.push({
+          pack: pack.id,
+          severity: "warning",
+          message: `${kind} "${e.id}" overrides ${prev.source.pack}`,
+        });
       map[e.id] = { ...e, source };
     };
     pack.races.forEach((r) => put(ruleset.races, r, "race"));
@@ -71,15 +89,24 @@ export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
     pack.items.forEach((i) => put(ruleset.items as Record<string, never>, i as never, "item"));
   }
   const missing = (ref: string, where: string) => {
-    if (!ruleset.items[ref]) issues.push({ pack: where, severity: "warning", message: `missing item "${ref}"` });
+    if (!ruleset.items[ref])
+      issues.push({ pack: where, severity: "warning", message: `missing item "${ref}"` });
   };
   for (const c of Object.values(ruleset.classes))
-    c.equipmentKits.forEach((k) => k.items.forEach((i) => missing(i.item, `${c.source.pack}:${c.id}`)));
+    c.equipmentKits.forEach((k) =>
+      k.items.forEach((i) => missing(i.item, `${c.source.pack}:${c.id}`)),
+    );
   for (const b of Object.values(ruleset.backgrounds))
     b.equipment.forEach((i) => missing(i.item, `${b.source.pack}:${b.id}`));
   return {
     ruleset,
     issues,
-    packs: packs.map(({ id, name, version, attribution, license }) => ({ id, name, version, attribution, license })),
+    packs: packs.map(({ id, name, version, attribution, license }) => ({
+      id,
+      name,
+      version,
+      attribution,
+      license,
+    })),
   };
 }

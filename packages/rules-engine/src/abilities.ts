@@ -25,7 +25,16 @@ export function formatModifier(mod: number): string {
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8] as const;
 
 export const POINT_BUY_BUDGET = 27;
-const POINT_BUY_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+const POINT_BUY_COST: Record<number, number> = {
+  8: 0,
+  9: 1,
+  10: 2,
+  11: 3,
+  12: 4,
+  13: 5,
+  14: 7,
+  15: 9,
+};
 
 export function pointBuyCost(score: number): number {
   const c = POINT_BUY_COST[score];
@@ -37,7 +46,11 @@ export function pointBuySpent(scores: AbilityScores): number {
   return ABILITIES.reduce((s, a) => s + pointBuyCost(scores[a]), 0);
 }
 
-export function validatePointBuy(scores: AbilityScores): { valid: boolean; spent: number; errors: string[] } {
+export function validatePointBuy(scores: AbilityScores): {
+  valid: boolean;
+  spent: number;
+  errors: string[];
+} {
   const errors: string[] = [];
   let spent = 0;
   for (const a of ABILITIES) {
@@ -57,14 +70,20 @@ export function isStandardArrayAssignment(scores: AbilityScores): boolean {
 /** Classic 4d6, drop the lowest, six times. Returns full roll detail so the UI can show every die. */
 export function rollAbilityScores(rng: Rng | FaceSource = defaultRng): RollResult[] {
   const expr = parseDice("4d6kh3");
-  return Array.from({ length: 6 }, () => ({ ...rollExpression(expr, rng), notation: "4d6 drop lowest" }));
+  return Array.from({ length: 6 }, () => ({
+    ...rollExpression(expr, rng),
+    notation: "4d6 drop lowest",
+  }));
 }
 
 export function emptyScores(value = 10): AbilityScores {
   return { str: value, dex: value, con: value, int: value, wis: value, cha: value };
 }
 
-export function addScores(base: AbilityScores, ...bonuses: Partial<AbilityScores>[]): AbilityScores {
+export function addScores(
+  base: AbilityScores,
+  ...bonuses: Partial<AbilityScores>[]
+): AbilityScores {
   const out = { ...base };
   for (const b of bonuses) for (const a of ABILITIES) out[a] += b[a] ?? 0;
   for (const a of ABILITIES) out[a] = Math.min(out[a], 20);

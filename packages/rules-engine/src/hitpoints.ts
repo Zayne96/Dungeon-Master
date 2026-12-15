@@ -1,6 +1,17 @@
 export const DAMAGE_TYPES = [
-  "acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic",
-  "piercing", "poison", "psychic", "radiant", "slashing", "thunder",
+  "acid",
+  "bludgeoning",
+  "cold",
+  "fire",
+  "force",
+  "lightning",
+  "necrotic",
+  "piercing",
+  "poison",
+  "psychic",
+  "radiant",
+  "slashing",
+  "thunder",
 ] as const;
 export type DamageType = (typeof DAMAGE_TYPES)[number];
 
@@ -20,7 +31,14 @@ export interface Defenses {
 }
 
 export function freshHitPoints(max: number): HitPointState {
-  return { current: max, max, temp: 0, deathSaves: { successes: 0, failures: 0 }, stable: false, dead: false };
+  return {
+    current: max,
+    max,
+    temp: 0,
+    deathSaves: { successes: 0, failures: 0 },
+    stable: false,
+    dead: false,
+  };
 }
 
 export function adjustDamage(amount: number, type: DamageType, d: Defenses = {}): number {

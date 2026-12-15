@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseDice, roll, diceStats, critNotation, fixedFaces, seededRng, DiceNotationError, formatRoll,
+  parseDice,
+  roll,
+  diceStats,
+  critNotation,
+  fixedFaces,
+  seededRng,
+  DiceNotationError,
+  formatRoll,
 } from "../src/index.js";
 
 describe("parseDice", () => {

@@ -1,7 +1,13 @@
 import { z } from "zod";
 import {
-  ABILITIES, SKILLS, DAMAGE_TYPES,
-  type Race, type ClassDef, type Background, type Item, type Skill,
+  ABILITIES,
+  SKILLS,
+  DAMAGE_TYPES,
+  type Race,
+  type ClassDef,
+  type Background,
+  type Item,
+  type Skill,
 } from "@dnd/rules-engine";
 
 const ability = z.enum(ABILITIES);
@@ -21,7 +27,11 @@ export const raceSchema = z.object({
   speed: z.number().int().positive(),
   abilityBonuses: partialScores,
   abilityChoice: z
-    .object({ count: z.number().int().positive(), amount: z.number().int(), exclude: z.array(ability).optional() })
+    .object({
+      count: z.number().int().positive(),
+      amount: z.number().int(),
+      exclude: z.array(ability).optional(),
+    })
     .optional(),
   darkvision: z.number().int().optional(),
   languages: z.array(z.string()),
@@ -46,7 +56,10 @@ export const classSchema = z.object({
   armorProficiencies: z.array(armorCategory),
   weaponProficiencies: z.array(z.string()),
   toolProficiencies: z.array(z.string()).optional(),
-  skillChoices: z.object({ count: z.number().int().positive(), from: z.union([z.array(skill), z.literal("any")]) }),
+  skillChoices: z.object({
+    count: z.number().int().positive(),
+    from: z.union([z.array(skill), z.literal("any")]),
+  }),
   spellcasting: z.object({ ability, progression: z.enum(["full", "half", "pact"]) }).optional(),
   unarmoredDefense: ability.optional(),
   unarmoredDefenseAllowsShield: z.boolean().optional(),
@@ -87,7 +100,18 @@ export const itemSchema = z.discriminatedUnion("type", [
     damage: dice,
     damageType,
     properties: z.array(
-      z.enum(["ammunition", "finesse", "heavy", "light", "loading", "reach", "special", "thrown", "two-handed", "versatile"]),
+      z.enum([
+        "ammunition",
+        "finesse",
+        "heavy",
+        "light",
+        "loading",
+        "reach",
+        "special",
+        "thrown",
+        "two-handed",
+        "versatile",
+      ]),
     ),
     versatileDamage: dice.optional(),
     rangeFt: z.tuple([z.number(), z.number()]).optional(),
@@ -131,5 +155,12 @@ type Assert<T extends true> = T;
 type Fits<A, B> = A extends B ? true : false;
 export type _RaceFits = Assert<Fits<z.infer<typeof raceSchema>, Omit<Race, "source">>>;
 export type _ClassFits = Assert<Fits<z.infer<typeof classSchema>, Omit<ClassDef, "source">>>;
-export type _BackgroundFits = Assert<Fits<z.infer<typeof backgroundSchema>, Omit<Background, "source">>>;
-export type _ItemFits = Assert<Fits<z.infer<typeof itemSchema>, Item extends infer I ? (I extends unknown ? Omit<I, "source"> : never) : never>>;
+export type _BackgroundFits = Assert<
+  Fits<z.infer<typeof backgroundSchema>, Omit<Background, "source">>
+>;
+export type _ItemFits = Assert<
+  Fits<
+    z.infer<typeof itemSchema>,
+    Item extends infer I ? (I extends unknown ? Omit<I, "source"> : never) : never
+  >
+>;

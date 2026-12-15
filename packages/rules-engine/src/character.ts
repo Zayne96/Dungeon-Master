@@ -1,10 +1,22 @@
 import {
-  ABILITIES, abilityModifier, addScores, type Ability, type AbilityScores,
+  ABILITIES,
+  abilityModifier,
+  addScores,
+  type Ability,
+  type AbilityScores,
 } from "./abilities.js";
 import { proficiencyBonus, assertLevel } from "./progression.js";
 import { SKILLS, SKILL_ABILITY, type Skill } from "./skills.js";
 import type {
-  Armor, ClassDef, ClassFeature, Id, Race, Ruleset, Trait, Weapon, Background,
+  Armor,
+  ClassDef,
+  ClassFeature,
+  Id,
+  Race,
+  Ruleset,
+  Trait,
+  Weapon,
+  Background,
 } from "./model.js";
 import type { DamageType } from "./hitpoints.js";
 
@@ -32,7 +44,9 @@ export interface Character {
   hp?: { current: number; temp: number };
   xp?: number;
   token?: TokenStyle;
-  details?: Partial<Record<"appearance" | "personality" | "ideals" | "bonds" | "flaws" | "backstory", string>>;
+  details?: Partial<
+    Record<"appearance" | "personality" | "ideals" | "bonds" | "flaws" | "backstory", string>
+  >;
   createdAt?: string;
 }
 
@@ -97,7 +111,13 @@ export function finalScores(c: Character, race: Race): AbilityScores {
   return addScores(c.baseScores, race.abilityBonuses, c.chosenAbilityBonuses ?? {});
 }
 
-export function maxHitPoints(level: number, hitDie: number, conMod: number, extraPerLevel = 0, rolls: number[] = []): number {
+export function maxHitPoints(
+  level: number,
+  hitDie: number,
+  conMod: number,
+  extraPerLevel = 0,
+  rolls: number[] = [],
+): number {
   assertLevel(level);
   const fixed = hitDie / 2 + 1;
   let hp = hitDie + conMod + extraPerLevel;
@@ -119,7 +139,10 @@ export function computeArmorClass(
     const a = equipped.armor;
     const dex = a.dexCap === undefined ? mods.dex : Math.min(mods.dex, a.dexCap);
     const dexText = a.dexCap === 0 ? "" : ` + ${dex} DEX`;
-    return { value: a.ac + dex + shieldBonus, breakdown: `${a.ac} ${a.name}${dexText}${shieldText}` };
+    return {
+      value: a.ac + dex + shieldBonus,
+      breakdown: `${a.ac} ${a.name}${dexText}${shieldText}`,
+    };
   }
   const options = [{ value: 10 + mods.dex, breakdown: `10 + ${mods.dex} DEX` }];
   if (klass?.unarmoredDefense && (!equipped.shield || klass.unarmoredDefenseAllowsShield)) {
@@ -138,13 +161,22 @@ export function isWeaponProficient(w: Weapon, klass: ClassDef, race?: Race): boo
   return list.includes(w.category) || list.includes(w.id);
 }
 
-export function weaponAttack(w: Weapon, mods: AbilityScores, prof: number, proficient: boolean): SheetAttack {
+export function weaponAttack(
+  w: Weapon,
+  mods: AbilityScores,
+  prof: number,
+  proficient: boolean,
+): SheetAttack {
   let ability: Ability = w.range === "ranged" ? "dex" : "str";
   if (w.properties.includes("finesse")) ability = mods.dex > mods.str ? "dex" : "str";
   const mod = mods[ability];
   const bonus = mod + (proficient ? prof : 0);
   const withMod = (dice: string) => (mod === 0 ? dice : `${dice}${mod > 0 ? "+" : ""}${mod}`);
-  const range = w.rangeFt ? `${w.rangeFt[0]}/${w.rangeFt[1]} ft` : w.properties.includes("reach") ? "10 ft" : "5 ft";
+  const range = w.rangeFt
+    ? `${w.rangeFt[0]}/${w.rangeFt[1]} ft`
+    : w.properties.includes("reach")
+      ? "10 ft"
+      : "5 ft";
   const attack: SheetAttack = {
     name: w.name,
     itemId: w.id,
@@ -168,7 +200,9 @@ export function deriveSheet(c: Character, rules: Ruleset): CharacterSheet {
   const warnings: string[] = [];
 
   const scores = finalScores(c, race);
-  const modifiers = Object.fromEntries(ABILITIES.map((a) => [a, abilityModifier(scores[a])])) as AbilityScores;
+  const modifiers = Object.fromEntries(
+    ABILITIES.map((a) => [a, abilityModifier(scores[a])]),
+  ) as AbilityScores;
   const pb = proficiencyBonus(c.level);
 
   const savingThrows = Object.fromEntries(
@@ -198,12 +232,19 @@ export function deriveSheet(c: Character, rules: Ruleset): CharacterSheet {
     .filter((i): i is NonNullable<typeof i> => {
       return Boolean(i);
     });
-  for (const e of c.equipment) if (!rules.items[e.item]) warnings.push(`Unknown item "${e.item}" ignored`);
+  for (const e of c.equipment)
+    if (!rules.items[e.item]) warnings.push(`Unknown item "${e.item}" ignored`);
   const armors = equippedItems.filter((i): i is Armor => i.type === "armor");
   const armor = armors.find((a) => a.category !== "shield");
   const shield = armors.find((a) => a.category === "shield");
-  if (armor && !klass.armorProficiencies.includes(armor.category) && !race.armorProficiencies?.includes(armor.category))
-    warnings.push(`Not proficient with ${armor.name}: disadvantage on STR/DEX rolls and no spellcasting`);
+  if (
+    armor &&
+    !klass.armorProficiencies.includes(armor.category) &&
+    !race.armorProficiencies?.includes(armor.category)
+  )
+    warnings.push(
+      `Not proficient with ${armor.name}: disadvantage on STR/DEX rolls and no spellcasting`,
+    );
   const tooWeak = Boolean(armor?.strengthRequirement && scores.str < armor.strengthRequirement);
   if (tooWeak && !race.ignoresArmorSpeedPenalty)
     warnings.push(`${armor!.name} needs STR ${armor!.strengthRequirement}: speed reduced by 10 ft`);
@@ -234,12 +275,17 @@ export function deriveSheet(c: Character, rules: Ruleset): CharacterSheet {
     { ...background.feature, origin: background.name },
   ];
 
-  const weaponProfs = [...klass.weaponProficiencies, ...(race.weaponProficiencies ?? [])].map((w) =>
-    w === "simple" ? "Simple weapons" : w === "martial" ? "Martial weapons" : (rules.items[w]?.name ?? w),
+  const weaponProfs = [...klass.weaponProficiencies, ...(race.weaponProficiencies ?? [])].map(
+    (w) =>
+      w === "simple"
+        ? "Simple weapons"
+        : w === "martial"
+          ? "Martial weapons"
+          : (rules.items[w]?.name ?? w),
   );
-  const armorProfs = [...new Set([...klass.armorProficiencies, ...(race.armorProficiencies ?? [])])].map((a) =>
-    a === "shield" ? "Shields" : `${a[0]!.toUpperCase()}${a.slice(1)} armor`,
-  );
+  const armorProfs = [
+    ...new Set([...klass.armorProficiencies, ...(race.armorProficiencies ?? [])]),
+  ].map((a) => (a === "shield" ? "Shields" : `${a[0]!.toUpperCase()}${a.slice(1)} armor`));
 
   return {
     character: c,
@@ -288,15 +334,20 @@ export function validateCharacter(c: Character, rules: Ruleset): string[] {
   }
   for (const a of ABILITIES) {
     const v = c.baseScores[a];
-    if (!Number.isInteger(v) || v < 3 || v > 20) errs.push(`${a.toUpperCase()} base score ${v} is out of range`);
+    if (!Number.isInteger(v) || v < 3 || v > 20)
+      errs.push(`${a.toUpperCase()} base score ${v} is out of range`);
   }
   if (race?.abilityChoice) {
     const chosen = Object.entries(c.chosenAbilityBonuses ?? {}).filter(([, v]) => v);
     if (chosen.length !== race.abilityChoice.count)
-      errs.push(`${race.name} gets +${race.abilityChoice.amount} to ${race.abilityChoice.count} abilities of your choice`);
+      errs.push(
+        `${race.name} gets +${race.abilityChoice.amount} to ${race.abilityChoice.count} abilities of your choice`,
+      );
     for (const [a, v] of chosen) {
-      if (v !== race.abilityChoice.amount) errs.push(`Bonus to ${a.toUpperCase()} must be +${race.abilityChoice.amount}`);
-      if (race.abilityChoice.exclude?.includes(a as Ability)) errs.push(`${race.name} cannot raise ${a.toUpperCase()} this way`);
+      if (v !== race.abilityChoice.amount)
+        errs.push(`Bonus to ${a.toUpperCase()} must be +${race.abilityChoice.amount}`);
+      if (race.abilityChoice.exclude?.includes(a as Ability))
+        errs.push(`${race.name} cannot raise ${a.toUpperCase()} this way`);
     }
   } else if (c.chosenAbilityBonuses && Object.values(c.chosenAbilityBonuses).some(Boolean)) {
     errs.push(`${race?.name ?? "This race"} has no free ability bonuses`);
@@ -307,13 +358,16 @@ export function validateCharacter(c: Character, rules: Ruleset): string[] {
     const needed = klass.skillChoices.count + allowedRace;
     const unique = new Set(c.chosenSkills);
     if (unique.size !== c.chosenSkills.length) errs.push("Each skill can only be chosen once");
-    for (const s of c.chosenSkills) if (fixed.has(s)) errs.push(`You already know ${s} from your race or background`);
-    if (c.chosenSkills.length !== needed) errs.push(`Choose ${needed} skills (chosen ${c.chosenSkills.length})`);
+    for (const s of c.chosenSkills)
+      if (fixed.has(s)) errs.push(`You already know ${s} from your race or background`);
+    if (c.chosenSkills.length !== needed)
+      errs.push(`Choose ${needed} skills (chosen ${c.chosenSkills.length})`);
     const classPool = klass.skillChoices.from === "any" ? null : new Set(klass.skillChoices.from);
     if (classPool) {
       const outside = c.chosenSkills.filter((s) => !classPool.has(s));
       const racePool = race.skillChoices?.from ? new Set(race.skillChoices.from) : null;
-      const raceOk = outside.length <= allowedRace && outside.every((s) => !racePool || racePool.has(s));
+      const raceOk =
+        outside.length <= allowedRace && outside.every((s) => !racePool || racePool.has(s));
       if (!raceOk) errs.push(`Skills not offered by ${klass.name}: ${outside.join(", ")}`);
     }
   }

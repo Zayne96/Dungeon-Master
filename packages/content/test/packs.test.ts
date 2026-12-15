@@ -10,7 +10,11 @@ describe("built-in packs", () => {
     expect(Object.keys(ruleset.races)).toHaveLength(9);
     expect(Object.keys(ruleset.classes)).toHaveLength(12);
     expect(Object.keys(ruleset.backgrounds).length).toBeGreaterThanOrEqual(6);
-    expect(ruleset.items["longsword"]).toMatchObject({ type: "weapon", damage: "1d8", source: { pack: "srd-5.1" } });
+    expect(ruleset.items["longsword"]).toMatchObject({
+      type: "weapon",
+      damage: "1d8",
+      source: { pack: "srd-5.1" },
+    });
   });
   it("SRD pack carries the CC-BY attribution", () => {
     expect(BUILT_IN_PACKS[0]!.attribution).toMatch(/Creative Commons Attribution 4\.0/);
@@ -25,7 +29,9 @@ describe("built-in packs", () => {
 
 describe("importing packs", () => {
   it("accepts the example homebrew pack", () => {
-    const path = fileURLToPath(new URL("../../../examples/content-packs/example-homebrew.json", import.meta.url));
+    const path = fileURLToPath(
+      new URL("../../../examples/content-packs/example-homebrew.json", import.meta.url),
+    );
     const r = parsePack(JSON.parse(readFileSync(path, "utf8")));
     expect(r.ok).toBe(true);
     if (r.ok) {
@@ -41,24 +47,64 @@ describe("importing packs", () => {
   });
   it("rejects bad skills and dice", () => {
     const r = parsePack({
-      format: "dnd-digital-pack", formatVersion: 1, id: "x", name: "X",
-      items: [{ id: "bad", name: "Bad", type: "weapon", category: "simple", range: "melee", damage: "lots", damageType: "fire", properties: [] }],
+      format: "dnd-digital-pack",
+      formatVersion: 1,
+      id: "x",
+      name: "X",
+      items: [
+        {
+          id: "bad",
+          name: "Bad",
+          type: "weapon",
+          category: "simple",
+          range: "melee",
+          damage: "lots",
+          damageType: "fire",
+          properties: [],
+        },
+      ],
     });
     expect(r.ok).toBe(false);
   });
   it("rejects duplicate ids within a pack", () => {
     const bg = srdPack.backgrounds![0]!;
-    const r = parsePack({ format: "dnd-digital-pack", formatVersion: 1, id: "dup", name: "Dup", backgrounds: [bg, bg] });
+    const r = parsePack({
+      format: "dnd-digital-pack",
+      formatVersion: 1,
+      id: "dup",
+      name: "Dup",
+      backgrounds: [bg, bg],
+    });
     expect(r.ok).toBe(false);
   });
   it("later packs override earlier ones and report it", () => {
     const override = parsePack({
-      format: "dnd-digital-pack", formatVersion: 1, id: "mine", name: "Mine",
-      items: [{ id: "longsword", name: "Heirloom Longsword", type: "weapon", category: "martial", range: "melee", damage: "1d8", damageType: "slashing", properties: ["versatile"], versatileDamage: "1d10" }],
+      format: "dnd-digital-pack",
+      formatVersion: 1,
+      id: "mine",
+      name: "Mine",
+      items: [
+        {
+          id: "longsword",
+          name: "Heirloom Longsword",
+          type: "weapon",
+          category: "martial",
+          range: "melee",
+          damage: "1d8",
+          damageType: "slashing",
+          properties: ["versatile"],
+          versatileDamage: "1d10",
+        },
+      ],
     });
     if (!override.ok) throw new Error("override invalid");
     const { ruleset, issues } = buildRuleset([...BUILT_IN_PACKS, override.pack]);
     expect(ruleset.items["longsword"]?.name).toBe("Heirloom Longsword");
-    expect(issues).toEqual([expect.objectContaining({ severity: "warning", message: expect.stringMatching(/overrides srd-5.1/) })]);
+    expect(issues).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        message: expect.stringMatching(/overrides srd-5.1/),
+      }),
+    ]);
   });
 });

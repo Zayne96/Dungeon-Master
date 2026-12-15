@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { freshHitPoints, applyDamage, heal, grantTempHp, deathSave, adjustDamage } from "../src/index.js";
+import {
+  freshHitPoints,
+  applyDamage,
+  heal,
+  grantTempHp,
+  deathSave,
+  adjustDamage,
+} from "../src/index.js";
 
 describe("damage", () => {
   it("applies resistance, vulnerability and immunity", () => {
@@ -38,9 +45,15 @@ describe("death saves and healing", () => {
     expect(deathSave(deathSave(down, 1), 5).dead).toBe(true);
   });
   it("a natural 20 restores 1 HP", () => {
-    expect(deathSave(down, 20)).toMatchObject({ current: 1, deathSaves: { successes: 0, failures: 0 } });
+    expect(deathSave(down, 20)).toMatchObject({
+      current: 1,
+      deathSaves: { successes: 0, failures: 0 },
+    });
   });
   it("healing caps at max and resets saves", () => {
-    expect(heal(deathSave(down, 3), 50)).toMatchObject({ current: 10, deathSaves: { failures: 0 } });
+    expect(heal(deathSave(down, 3), 50)).toMatchObject({
+      current: 10,
+      deathSaves: { failures: 0 },
+    });
   });
 });

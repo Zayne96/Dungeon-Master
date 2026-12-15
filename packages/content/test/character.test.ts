@@ -44,9 +44,17 @@ describe("deriveSheet: hill dwarf fighter", () => {
   });
   it("builds weapon attacks", () => {
     expect(s.attacks.find((a) => a.itemId === "longsword")).toMatchObject({
-      attackBonus: 4, damage: "1d8+2", versatileDamage: "1d10+2", ability: "str", range: "5 ft",
+      attackBonus: 4,
+      damage: "1d8+2",
+      versatileDamage: "1d10+2",
+      ability: "str",
+      range: "5 ft",
     });
-    expect(s.attacks.find((a) => a.itemId === "light-crossbow")).toMatchObject({ attackBonus: 2, damage: "1d8", range: "80/320 ft" });
+    expect(s.attacks.find((a) => a.itemId === "light-crossbow")).toMatchObject({
+      attackBonus: 2,
+      damage: "1d8",
+      range: "80/320 ft",
+    });
   });
   it("keeps dwarf speed in heavy armour and has no warnings", () => {
     expect(s.speed).toBe(25);
@@ -66,7 +74,9 @@ describe("deriveSheet: special cases", () => {
   it("monk unarmored defense uses WIS and finesse picks DEX", () => {
     const monk = deriveSheet(
       {
-        ...fighter, raceId: "human", classId: "monk",
+        ...fighter,
+        raceId: "human",
+        classId: "monk",
         baseScores: { str: 10, dex: 15, con: 13, int: 8, wis: 14, cha: 12 },
         chosenSkills: ["acrobatics", "stealth"],
         equipment: [{ item: "shortsword", qty: 1, equipped: true }],
@@ -79,7 +89,9 @@ describe("deriveSheet: special cases", () => {
   it("barbarian keeps unarmored defense with a shield", () => {
     const b = deriveSheet(
       {
-        ...fighter, raceId: "half-orc", classId: "barbarian",
+        ...fighter,
+        raceId: "half-orc",
+        classId: "barbarian",
         baseScores: { str: 15, dex: 14, con: 14, int: 8, wis: 10, cha: 12 },
         chosenSkills: ["athletics", "survival"],
         equipment: [{ item: "shield", qty: 1, equipped: true }],
@@ -93,7 +105,9 @@ describe("deriveSheet: special cases", () => {
   it("wizard gets spellcasting numbers", () => {
     const w = deriveSheet(
       {
-        ...fighter, raceId: "high-elf", classId: "wizard",
+        ...fighter,
+        raceId: "high-elf",
+        classId: "wizard",
         baseScores: { str: 8, dex: 14, con: 13, int: 15, wis: 12, cha: 10 },
         chosenSkills: ["arcana", "history"],
         equipment: [{ item: "quarterstaff", qty: 1 }],
@@ -105,7 +119,13 @@ describe("deriveSheet: special cases", () => {
   });
   it("warns when wearing armour without proficiency or strength", () => {
     const s = deriveSheet(
-      { ...fighter, raceId: "human", classId: "wizard", baseScores: { str: 8, dex: 14, con: 13, int: 15, wis: 12, cha: 10 }, chosenSkills: ["arcana", "history"] },
+      {
+        ...fighter,
+        raceId: "human",
+        classId: "wizard",
+        baseScores: { str: 8, dex: 14, con: 13, int: 15, wis: 12, cha: 10 },
+        chosenSkills: ["arcana", "history"],
+      },
       ruleset,
     );
     expect(s.warnings.join(" ")).toMatch(/Not proficient with Chain Mail/);
@@ -116,19 +136,30 @@ describe("deriveSheet: special cases", () => {
 describe("validateCharacter", () => {
   it("requires half-elf free bonuses and extra skills", () => {
     const halfElf: Character = {
-      ...fighter, raceId: "half-elf",
+      ...fighter,
+      raceId: "half-elf",
       chosenSkills: ["athletics", "perception", "stealth", "arcana"],
       chosenAbilityBonuses: { str: 1, con: 1 },
     };
     expect(validateCharacter(halfElf, ruleset)).toEqual([]);
-    expect(validateCharacter({ ...halfElf, chosenAbilityBonuses: { cha: 1, con: 1 } }, ruleset).join()).toMatch(/cannot raise CHA/);
-    expect(validateCharacter({ ...halfElf, chosenSkills: ["athletics", "perception"] }, ruleset).join()).toMatch(/Choose 4 skills/);
+    expect(
+      validateCharacter({ ...halfElf, chosenAbilityBonuses: { cha: 1, con: 1 } }, ruleset).join(),
+    ).toMatch(/cannot raise CHA/);
+    expect(
+      validateCharacter({ ...halfElf, chosenSkills: ["athletics", "perception"] }, ruleset).join(),
+    ).toMatch(/Choose 4 skills/);
   });
   it("rejects skills the class doesn't offer and duplicates of background skills", () => {
-    expect(validateCharacter({ ...fighter, chosenSkills: ["athletics", "arcana"] }, ruleset).join()).toMatch(/not offered/);
-    expect(validateCharacter({ ...fighter, chosenSkills: ["athletics", "religion"] }, ruleset).join()).toMatch(/already know/);
+    expect(
+      validateCharacter({ ...fighter, chosenSkills: ["athletics", "arcana"] }, ruleset).join(),
+    ).toMatch(/not offered/);
+    expect(
+      validateCharacter({ ...fighter, chosenSkills: ["athletics", "religion"] }, ruleset).join(),
+    ).toMatch(/already know/);
   });
   it("needs a name", () => {
-    expect(validateCharacter({ ...fighter, name: " " }, ruleset)).toContain("Your hero needs a name");
+    expect(validateCharacter({ ...fighter, name: " " }, ruleset)).toContain(
+      "Your hero needs a name",
+    );
   });
 });

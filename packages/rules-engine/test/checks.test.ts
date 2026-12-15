@@ -3,7 +3,11 @@ import { rollD20, check, attackRoll, resolveRollMode, contest, fixedFaces } from
 
 describe("d20 tests", () => {
   it("takes the higher die with advantage and lower with disadvantage", () => {
-    expect(rollD20({ mode: "advantage", modifier: 2 }, fixedFaces(5, 17))).toMatchObject({ rolls: [5, 17], natural: 17, total: 19 });
+    expect(rollD20({ mode: "advantage", modifier: 2 }, fixedFaces(5, 17))).toMatchObject({
+      rolls: [5, 17],
+      natural: 17,
+      total: 19,
+    });
     expect(rollD20({ mode: "disadvantage" }, fixedFaces(5, 17)).natural).toBe(5);
   });
   it("advantage and disadvantage cancel", () => {
@@ -30,7 +34,9 @@ describe("attack rolls", () => {
     expect(attackRoll({ attackBonus: 50, targetAc: 5 }, fixedFaces(1)).hit).toBe(false);
   });
   it("supports expanded crit range (Champion)", () => {
-    expect(attackRoll({ attackBonus: 0, targetAc: 25, critRange: 19 }, fixedFaces(19))).toMatchObject({ hit: true, isCritical: true });
+    expect(
+      attackRoll({ attackBonus: 0, targetAc: 25, critRange: 19 }, fixedFaces(19)),
+    ).toMatchObject({ hit: true, isCritical: true });
   });
 });
 
