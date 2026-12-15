@@ -6,6 +6,7 @@ import { MockDm, type DmProvider } from "@dnd/dm";
 import { networkInterfaces } from "node:os";
 import { createGameServer } from "./app.js";
 import { loadVapid, webPushSender } from "./push.js";
+import { cachedTts, ttsFromEnv } from "./tts.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 
@@ -29,15 +30,19 @@ const provider = await pickProvider();
 const port = Number(process.env.PORT ?? 8787);
 const dataDir = resolve(process.env.DATA_DIR ?? resolve(here, "../data"));
 await mkdir(dataDir, { recursive: true });
+const tts = ttsFromEnv();
 const vapid = process.env.PUSH === "off" ? null : await loadVapid(dataDir);
 const { server } = createGameServer({
   dataDir,
   provider,
+  ...(tts ? { tts: cachedTts(tts, resolve(dataDir, "tts")) } : {}),
   ...(vapid ? { push: { publicKey: vapid.publicKey, send: webPushSender(vapid) } } : {}),
   webDir: resolve(process.env.WEB_DIR ?? resolve(here, "../../web/dist")),
 });
 server.listen(port, "0.0.0.0", () => {
-  console.log(`D&D Digital is running (Dungeon Master: ${provider.name}).`);
+  console.log(
+    `D&D Digital is running (Dungeon Master: ${provider.name}; voice: ${tts?.name ?? "each device's own"}).`,
+  );
   console.log(`  This computer:  http://localhost:${port}`);
   // Phones and the TV use the computer's address on the home network.
   for (const list of Object.values(networkInterfaces()))

@@ -27,6 +27,7 @@ import {
   useTableClient,
   type TableMeta,
 } from "../state/tables";
+import { Captions } from "../components/Captions";
 import { browserNarrator } from "../state/voice";
 import { HpBar } from "./Table";
 import { initialsOf } from "./Creator";
@@ -99,10 +100,11 @@ function TvTable({ meta }: { meta: TableMeta }) {
         browserNarrator.speak(e.text, {
           ...(e.mood ? { mood: e.mood } : {}),
           voice: settings.voice,
+          server: settings.serverVoice ? meta?.server : undefined,
         });
       if (e.type === "roll") setSpotlight(e as RollEvent);
     }
-  }, [events, settings.narrate, settings.voice]);
+  }, [events, settings.narrate, settings.voice, settings.serverVoice, meta?.server]);
   useEffect(() => () => browserNarrator.stop(), []);
   useEffect(() => {
     if (!spotlight) return;
@@ -158,6 +160,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
 
       <div className="tv-body">
         <section className="tv-stage">
+          <Captions className="on-stage" />
           {map ? (
             <Board
               map={map}

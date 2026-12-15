@@ -296,6 +296,8 @@ export interface ServerInfo {
   url: string | null;
   dm: string | null;
   push: boolean;
+  /** Name of the server's premium narration voice, if it has one. */
+  tts: string | null;
   /** False until the search for a server has finished. */
   checked: boolean;
 }
@@ -306,6 +308,7 @@ export function useGameServer(): ServerInfo {
     url: null,
     dm: null,
     push: false,
+    tts: null,
     checked: false,
   });
   useEffect(() => {
@@ -321,12 +324,13 @@ export function useGameServer(): ServerInfo {
             signal: AbortSignal.timeout(2500),
           });
           if (res.ok) {
-            const j = (await res.json()) as { dm: string; push?: boolean };
+            const j = (await res.json()) as { dm: string; push?: boolean; tts?: string | null };
             if (live)
               setFound({
                 url: c.replace(/\/$/, ""),
                 dm: j.dm,
                 push: Boolean(j.push),
+                tts: j.tts ?? null,
                 checked: true,
               });
             return;

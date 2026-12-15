@@ -15,6 +15,7 @@ import { defaultRuleset, parsePack, type ContentPack } from "@dnd/content";
 import { GameTable, rollForRequest, waitingOn, type DmProvider } from "@dnd/dm";
 import { CampaignFiles, type CampaignMeta } from "./store.js";
 import { subscriptionSchema, type PushSender } from "./push.js";
+import type { TtsProvider } from "./tts.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -35,6 +36,8 @@ export interface ServerOptions {
   webDir?: string;
   /** Web Push for turn reminders; omitted when the server has no keys. */
   push?: { publicKey: string; send: PushSender };
+  /** Premium narration voice; omitted when devices should use their own voices. */
+  tts?: TtsProvider;
 }
 
 const characterSchema = z.looseObject({
@@ -70,6 +73,7 @@ const bodies = {
     subscription: subscriptionSchema,
   }),
   unsubscribe: z.object({ endpoint: z.string().max(2000) }),
+  tts: z.object({ text: z.string().min(1).max(3000), mood: z.string().max(20).optional() }),
   move: z.object({
     id: z.string(),
     x: z.number().int().min(0).max(500),
@@ -245,7 +249,26 @@ export function createGameServer(opts: ServerOptions) {
         .flatMap((l) => l ?? [])
         .filter((a) => a.family === "IPv4" && !a.internal)
         .map((a) => `http://${a.address}${port ? `:${port}` : ""}`);
-      return send(res, 200, { ok: true, dm: opts.provider.name, push: Boolean(opts.push), lan });
+      return send(res, 200, {
+        ok: true,
+        dm: opts.provider.name,
+        push: Boolean(opts.push),
+        tts: opts.tts?.name ?? null,
+        lan,
+      });
+    }
+    if (path[0] === "tts") {
+      if (!opts.tts) return send(res, 404, { error: "No narration voice on this server" });
+      if (method !== "POST") return send(res, 405, { error: "Method not allowed" });
+      const b = parse(bodies.tts, await readJson(req));
+      const out = await opts.tts.synthesize(b.text, b.mood);
+      res.writeHead(200, {
+        "content-type": out.contentType,
+        "content-length": out.audio.length,
+        "cache-control": "private, max-age=86400",
+        "access-control-allow-origin": "*",
+      });
+      return res.end(out.audio);
     }
     if (path[0] === "push") return send(res, 200, { publicKey: opts.push?.publicKey ?? null });
     if (path[0] === "join" && path[1]) {

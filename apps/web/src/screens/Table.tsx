@@ -27,6 +27,7 @@ import {
 } from "../state/tables";
 import { isSubscribed, pushSupport, subscribeToTurns, unsubscribeFromTurns } from "../state/push";
 import { QrCode } from "../components/QrCode";
+import { Captions } from "../components/Captions";
 import { browserNarrator, useSpeechInput } from "../state/voice";
 import { initialsOf } from "./Creator";
 import { defaultToken } from "./creator-logic";
@@ -329,8 +330,9 @@ export function Table({ id }: { id: string }) {
         browserNarrator.speak(e.text, {
           ...(e.mood ? { mood: e.mood } : {}),
           voice: settings.voice,
+          server: settings.serverVoice ? meta?.server : undefined,
         });
-  }, [events, settings.narrate, settings.voice]);
+  }, [events, settings.narrate, settings.voice, settings.serverVoice, meta?.server]);
   useEffect(() => () => browserNarrator.stop(), []);
 
   const sceneMap = s.scene?.map;
@@ -410,6 +412,7 @@ export function Table({ id }: { id: string }) {
 
   return (
     <div className="table-layout">
+      <Captions className="floating" />
       <div className="table-main">
         <header
           style={{

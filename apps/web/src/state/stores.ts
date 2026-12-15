@@ -14,6 +14,10 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   narrate: true,
   /** Preferred speech-synthesis voice name. */
   voice: "",
+  /** Use the game server's premium narration voice when it has one. */
+  serverVoice: true,
+  /** Show the sentence being read aloud as a caption. */
+  captions: true,
   /** Throw physically simulated 3D dice for rolls. */
   dice3d: true,
 });

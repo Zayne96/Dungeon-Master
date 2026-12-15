@@ -1002,3 +1002,40 @@ body.reduce-motion::after {
 a.btn {
   text-decoration: none;
 }
+
+/* ---------- Captions ---------- */
+.captions {
+  pointer-events: none;
+  text-align: center;
+  z-index: 40;
+}
+.captions span {
+  display: inline-block;
+  max-width: min(90%, 46em);
+  padding: 0.35em 0.9em;
+  border-radius: 6px;
+  background: rgba(10, 6, 3, 0.78);
+  color: var(--parchment-50);
+  font-family: var(--font-flavour);
+  font-size: 1.05rem;
+  line-height: 1.4;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+.captions.floating {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 5.5rem;
+}
+.tv-stage {
+  position: relative;
+}
+.captions.on-stage {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3vh;
+}
+.captions.on-stage span {
+  font-size: 1.5em;
+}

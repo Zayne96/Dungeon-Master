@@ -3,10 +3,18 @@
  * later (see docs/DECISIONS.md); the default uses the browser's own voices,
  * which cost nothing and work offline on most devices.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+
+export interface SpeakOptions {
+  mood?: string;
+  /** Browser voice name to prefer. */
+  voice?: string;
+  /** Game server to ask for the premium voice; the browser voice is used if it has none. */
+  server?: string | undefined;
+}
 
 export interface Narrator {
-  speak(text: string, opts?: { mood?: string; voice?: string }): void;
+  speak(text: string, opts?: SpeakOptions): void;
   stop(): void;
 }
 
@@ -37,21 +45,137 @@ export function pickVoice(
   return en.sort((a, b) => score(b) - score(a))[0];
 }
 
-export const browserNarrator: Narrator = {
-  speak(text, opts) {
-    if (!("speechSynthesis" in window)) return;
-    const u = new SpeechSynthesisUtterance(text);
-    const pace = MOOD_PACE[opts?.mood ?? "calm"] ?? MOOD_PACE.calm!;
-    u.rate = pace.rate;
-    u.pitch = pace.pitch;
-    const v = pickVoice(speechSynthesis.getVoices(), opts?.voice);
-    if (v) u.voice = v;
-    speechSynthesis.speak(u);
-  },
+/** Splits narration into sentences for captions, keeping closing quotes with their sentence. */
+export function sentences(text: string): string[] {
+  return (text.match(/[^.!?…]+(?:[.!?…]+["”’')]*|$)\s*/g) ?? [text])
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** The sentence being spoken right now, for captions. */
+let caption: string | null = null;
+const captionListeners = new Set<() => void>();
+function setCaption(c: string | null) {
+  caption = c;
+  captionListeners.forEach((l) => l());
+}
+export function useCaption(): string | null {
+  return useSyncExternalStore(
+    (fn) => {
+      captionListeners.add(fn);
+      return () => captionListeners.delete(fn);
+    },
+    () => caption,
+    () => null,
+  );
+}
+
+/** Servers found to have no premium voice, so they are not asked again. */
+const voiceless = new Set<string>();
+
+/**
+ * Speaks narration one line after another. Uses the game server's premium
+ * voice when it has one, and the browser's own voices otherwise (or if the
+ * server fails mid-game), showing each sentence as a caption while it plays.
+ */
+class QueueNarrator implements Narrator {
+  private queue: { text: string; opts: SpeakOptions }[] = [];
+  private busy = false;
+  private generation = 0;
+  private audio: HTMLAudioElement | null = null;
+
+  speak(text: string, opts: SpeakOptions = {}) {
+    this.queue.push({ text, opts });
+    if (!this.busy) void this.next();
+  }
   stop() {
+    this.generation++;
+    this.queue = [];
+    this.busy = false;
+    this.audio?.pause();
+    this.audio = null;
     if ("speechSynthesis" in window) speechSynthesis.cancel();
-  },
-};
+    setCaption(null);
+  }
+  private async next() {
+    const item = this.queue.shift();
+    if (!item) {
+      this.busy = false;
+      setCaption(null);
+      return;
+    }
+    this.busy = true;
+    const gen = this.generation;
+    const { server } = item.opts;
+    let done = false;
+    if (server && !voiceless.has(server)) done = await this.playServer(item.text, item.opts, gen);
+    if (!done && gen === this.generation) await this.playBrowser(item.text, item.opts, gen);
+    if (gen === this.generation) void this.next();
+  }
+  private async playServer(text: string, opts: SpeakOptions, gen: number): Promise<boolean> {
+    try {
+      const res = await fetch(`${opts.server}/api/tts`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text, ...(opts.mood ? { mood: opts.mood } : {}) }),
+      });
+      if (res.status === 404) {
+        voiceless.add(opts.server!);
+        return false;
+      }
+      if (!res.ok) return false;
+      const url = URL.createObjectURL(await res.blob());
+      if (gen !== this.generation) return true;
+      const audio = new Audio(url);
+      this.audio = audio;
+      // Captions follow the audio, sentence by sentence, in proportion to length.
+      const parts = sentences(text);
+      const total = parts.reduce((n, p) => n + p.length, 0);
+      audio.ontimeupdate = () => {
+        if (!audio.duration) return;
+        let at = (audio.currentTime / audio.duration) * total;
+        for (const p of parts) {
+          if (at <= p.length) return setCaption(p);
+          at -= p.length;
+        }
+      };
+      await new Promise<void>((resolve) => {
+        audio.onended = () => resolve();
+        audio.onerror = () => resolve();
+        audio.onpause = () => resolve();
+        audio.play().catch(() => resolve());
+      });
+      URL.revokeObjectURL(url);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  private async playBrowser(text: string, opts: SpeakOptions, gen: number) {
+    if (!("speechSynthesis" in window)) return;
+    const pace = MOOD_PACE[opts.mood ?? "calm"] ?? MOOD_PACE.calm!;
+    const v = pickVoice(speechSynthesis.getVoices(), opts.voice);
+    for (const part of sentences(text)) {
+      if (gen !== this.generation) return;
+      await new Promise<void>((resolve) => {
+        const u = new SpeechSynthesisUtterance(part);
+        u.rate = pace.rate;
+        u.pitch = pace.pitch;
+        if (v) u.voice = v;
+        u.onstart = () => setCaption(part);
+        u.onend = () => resolve();
+        u.onerror = () => resolve();
+        speechSynthesis.speak(u);
+        // Some browsers never fire onend for a cancelled or blocked utterance.
+        setTimeout(resolve, 2000 + part.length * 120);
+      });
+    }
+  }
+}
+
+export const narrator: Narrator = new QueueNarrator();
+/** Kept for older call sites. */
+export const browserNarrator = narrator;
 
 export function useVoices(): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);

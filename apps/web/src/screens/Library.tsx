@@ -3,11 +3,13 @@ import { parsePack, type PackIssue } from "@dnd/content";
 import { Frame, Divider } from "../components/Frame";
 import { packStore, settingsStore, useRuleset } from "../state/stores";
 import { browserNarrator, useVoices } from "../state/voice";
+import { useGameServer } from "../state/tables";
 
 export function Library() {
   const packs = packStore.use();
   const settings = settingsStore.use();
   const voices = useVoices();
+  const server = useGameServer();
   const { packs: active, issues, ruleset } = useRuleset();
   const [importIssues, setImportIssues] = useState<PackIssue[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -212,6 +214,23 @@ export function Library() {
           />
           Read the Dungeon Master&apos;s words aloud
         </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.captions}
+            onChange={(e) => settingsStore.set({ ...settings, captions: e.target.checked })}
+          />
+          Show captions while the narrator speaks
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.serverVoice}
+            onChange={(e) => settingsStore.set({ ...settings, serverVoice: e.target.checked })}
+          />
+          Use the game server&apos;s storyteller voice
+          {server.tts ? ` (${server.tts})` : " (none set up yet)"}
+        </label>
         {voices.length > 0 && (
           <div className="field" style={{ marginTop: "0.6rem" }}>
             <label htmlFor="voice">Narrator voice</label>
@@ -237,6 +256,8 @@ export function Library() {
                   {
                     mood: "eerie",
                     voice: settings.voice,
+                    server:
+                      settings.serverVoice && server.tts ? (server.url ?? undefined) : undefined,
                   },
                 )
               }
