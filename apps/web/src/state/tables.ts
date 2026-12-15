@@ -33,6 +33,8 @@ export interface TableMeta {
   code?: string;
   /** The adventure book being played, if any. */
   bookId?: string;
+  /** Phone as a controller: just your hero, the latest line and your actions. */
+  controller?: boolean;
 }
 
 export const tableStore = createPersistedStore<TableMeta[]>("dd.tables.v1", []);
@@ -426,6 +428,10 @@ export async function createTable(opts: {
   return meta;
 }
 
+export function setController(id: string, on: boolean) {
+  tableStore.set((all) => all.map((t) => (t.id === id ? { ...t, controller: on } : t)));
+}
+
 export function deleteTable(id: string) {
   tableStore.set((all) => all.filter((t) => t.id !== id));
   localStorage.removeItem(eventsKey(id));
@@ -485,6 +491,7 @@ export async function joinTable(
         server,
         remoteId: info.id,
         code: info.code,
+        controller: true,
       };
   tableStore.set((all) => [meta, ...all.filter((t) => t.id !== meta.id)]);
   return meta;

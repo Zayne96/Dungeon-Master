@@ -1039,3 +1039,35 @@ a.btn {
 .captions.on-stage span {
   font-size: 1.5em;
 }
+
+/* Phone as a controller: the TV shows the board and the story. */
+.table-layout.controller {
+  grid-template-columns: minmax(0, 40rem);
+  justify-content: center;
+}
+.controller-heroes {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 0.8rem;
+}
+.controller-hero {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.7rem 0.9rem;
+  color: var(--parchment-50);
+  text-decoration: none;
+}
+.controller-hero.active {
+  box-shadow: 0 0 0 2px var(--gold-300);
+}
+.controller-latest .story-line,
+.controller-latest p {
+  margin: 0;
+}
+.story.controller-latest,
+.controller-latest .story-feed {
+  min-height: 0;
+  height: auto;
+  max-height: none;
+}

@@ -23,6 +23,7 @@ import {
   useSnapshot,
   useTableClient,
   type TableClient,
+  setController,
   type TableMeta,
 } from "../state/tables";
 import { isSubscribed, pushSupport, subscribeToTurns, unsubscribeFromTurns } from "../state/push";
@@ -324,7 +325,8 @@ export function Table({ id }: { id: string }) {
     }
     const fresh = events.slice(seen.current);
     seen.current = events.length;
-    if (!settings.narrate) return;
+    // A phone used as a controller stays quiet: the TV tells the tale.
+    if (!settings.narrate || (meta?.mode === "remote" && meta.controller)) return;
     for (const e of fresh)
       if (e.type === "narration")
         browserNarrator.speak(e.text, {
@@ -342,6 +344,8 @@ export function Table({ id }: { id: string }) {
     settings.storyVoice,
     settings.deviceKokoro,
     meta?.server,
+    meta?.mode,
+    meta?.controller,
   ]);
   useEffect(() => () => browserNarrator.stop(), []);
 
@@ -424,9 +428,14 @@ export function Table({ id }: { id: string }) {
   const party = Object.values(s.party);
   const foes = Object.values(s.monsters);
   const quests = Object.entries(s.quests);
+  const controller = meta.mode === "remote" && Boolean(meta.controller);
+  const mine = party.filter((c) => meta.heroIds.includes(c.id));
+  const latest = [...events]
+    .reverse()
+    .find((e) => e.type === "narration" || e.type === "player.said");
 
   return (
-    <div className="table-layout">
+    <div className={`table-layout${controller ? " controller" : ""}`}>
       <Captions className="floating" />
       <div className="table-main">
         <header
@@ -463,23 +472,37 @@ export function Table({ id }: { id: string }) {
                 Room {meta.code}
               </button>
             )}
-            <a
-              className="btn small ghost"
-              href={href({ name: "tv", id: meta.id })}
-              title="Show the shared board on a TV or big screen"
-            >
-              📺 TV view
-            </a>
+            {meta.mode === "remote" && (
+              <button
+                className="btn small ghost"
+                onClick={() => setController(meta.id, !controller)}
+                aria-pressed={controller}
+                title="Controller: just your hero and your actions, while the TV shows the board"
+              >
+                {controller ? "📖 Full table" : "🎮 Controller"}
+              </button>
+            )}
+            {!controller && (
+              <a
+                className="btn small ghost"
+                href={href({ name: "tv", id: meta.id })}
+                title="Show the shared board on a TV or big screen"
+              >
+                📺 TV view
+              </a>
+            )}
             {meta.mode === "remote" && <ReminderToggle meta={meta} />}
             {!snap.connected && <span className="tag red">Reconnecting…</span>}
-            <button
-              className="btn small ghost"
-              onClick={() => settingsStore.set((x) => ({ ...x, narrate: !x.narrate }))}
-              aria-pressed={settings.narrate}
-              title="Read the Dungeon Master's words aloud"
-            >
-              {settings.narrate ? "🔊 Narrator on" : "🔈 Narrator off"}
-            </button>
+            {!controller && (
+              <button
+                className="btn small ghost"
+                onClick={() => settingsStore.set((x) => ({ ...x, narrate: !x.narrate }))}
+                aria-pressed={settings.narrate}
+                title="Read the Dungeon Master's words aloud"
+              >
+                {settings.narrate ? "🔊 Narrator on" : "🔈 Narrator off"}
+              </button>
+            )}
           </div>
         </header>
         <AnimatePresence>
@@ -494,7 +517,57 @@ export function Table({ id }: { id: string }) {
             </motion.div>
           )}
         </AnimatePresence>
-        {map && (
+        {controller && (
+          <div className="controller-heroes">
+            {mine.map((c) => {
+              const h = heroes.find((x) => x.id === c.id);
+              return (
+                <a
+                  key={c.id}
+                  href={href({ name: "sheet", id: c.id })}
+                  className={`leather-panel controller-hero${turn?.id === c.id ? " active" : ""}`}
+                >
+                  {h && (
+                    <Token
+                      style={h.token ?? defaultToken(h.classId)}
+                      size={48}
+                      initials={initialsOf(h.name)}
+                    />
+                  )}
+                  <div style={{ flex: 1 }}>
+                    <div className="display">{c.name}</div>
+                    <HpBar c={c} />
+                    <div className="small-caps" style={{ fontSize: "0.68rem", opacity: 0.75 }}>
+                      {c.xp ?? 0} XP · {c.gold ?? 0} gp
+                      {c.conditions.length ? ` · ${c.conditions.join(", ")}` : ""}
+                    </div>
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        )}
+        {controller && (
+          <Frame className="story controller-latest" padded>
+            <div className="small-caps muted" style={{ marginBottom: 4 }}>
+              {s.scene?.title ?? "The story so far"} · on the TV
+            </div>
+            {latest ? (
+              <StoryLine e={latest} fresh nameOf={nameOf} />
+            ) : (
+              <p className="flavour">The tale is about to begin.</p>
+            )}
+            {snap.thinking && (
+              <div className="story-system thinking">
+                <span className="quill" aria-hidden="true">
+                  ✒
+                </span>{" "}
+                The Dungeon Master considers…
+              </div>
+            )}
+          </Frame>
+        )}
+        {!controller && map && (
           <div className="view-tabs" role="tablist" aria-label="View">
             {(["story", "map"] as const).map((v) => (
               <button
@@ -509,7 +582,7 @@ export function Table({ id }: { id: string }) {
             ))}
           </div>
         )}
-        {map && view === "map" && (
+        {map && ((!controller && view === "map") || (controller && inCombat && myUrgentMove)) && (
           <Board
             map={map}
             state={s}
@@ -522,7 +595,7 @@ export function Table({ id }: { id: string }) {
         <Frame
           className="story"
           padded
-          style={view === "map" && map ? { display: "none" } : undefined}
+          style={controller || (view === "map" && map) ? { display: "none" } : undefined}
         >
           <div className="story-feed" aria-live="polite">
             {events.map((e, i) => (
@@ -600,7 +673,7 @@ export function Table({ id }: { id: string }) {
         />
       </div>
 
-      <aside className="table-side">
+      <aside className="table-side" style={controller ? { display: "none" } : undefined}>
         <section className="leather-panel side-card">
           <h2 className="display gilt side-title">The party</h2>
           {party.map((c) => {

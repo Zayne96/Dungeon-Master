@@ -30,6 +30,7 @@ pnpm serve               # builds the app and starts the game server on port 878
 2. Forge a hero, go to **Play**, choose **Game server**, and take your seats.
 3. Press **TV view** on the big screen. Everyone else scans the QR code on the TV, picks or forges a hero, and takes a seat.
 4. Each player acts from their phone by typing or speaking, and rolls their own dice. The TV narrates and shows the board.
+5. A phone that joins opens as a **controller**: just your hero, the latest line of the story, your actions and dice, and the map only when it is your move in a fight. Tap **Full table** to see everything on the phone, or **Controller** to go back.
 
 **Optional settings** (`.env`, see `.env.example`):
 
