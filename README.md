@@ -29,12 +29,12 @@ pnpm serve               # builds the app and starts the game server on port 878
 
 **Optional settings** (`.env`, see `.env.example`):
 
-| Variable                                    | What it does                                                                       |
-| ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`                         | Claude runs the game (Claude Opus 5.5 by default). Without it, a scripted DM runs. |
-| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | A storyteller voice for narration. Without it, each device uses its own voices.    |
-| `VAPID_*`, `PUSH=off`                       | Turn-reminder keys (made automatically if empty).                                  |
-| `PORT`, `DATA_DIR`                          | Where the server listens and keeps campaigns.                                      |
+| Variable                       | What it does                                                                                                                                                               |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`            | Claude runs the game (Claude Opus 5.5 by default). Without it, a scripted DM runs.                                                                                         |
+| `KOKORO_VOICE`, `TTS_PROVIDER` | The storyteller voice. Kokoro (free and natural, the engine Lux Reader uses) runs on the server by default; its model downloads once. Players pick a voice in the Library. |
+| `VAPID_*`, `PUSH=off`          | Turn-reminder keys (made automatically if empty).                                                                                                                          |
+| `PORT`, `DATA_DIR`             | Where the server listens and keeps campaigns.                                                                                                                              |
 
 **Reminders and the microphone on phones need HTTPS.** Browsers only allow notifications and (on most phones) speech input on secure pages. The easiest way at home is [Tailscale Serve](https://tailscale.com/kb/1312/serve): install Tailscale on the computer and the phones, run `tailscale serve 8787`, and open the `https://….ts.net` address it prints. Everything else works over plain `http://` on your network.
 

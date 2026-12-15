@@ -14,8 +14,12 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   narrate: true,
   /** Preferred speech-synthesis voice name. */
   voice: "",
-  /** Use the game server's premium narration voice when it has one. */
+  /** Use the game server's storyteller voice when it has one. */
   serverVoice: true,
+  /** Kokoro storyteller voice (the free natural voice Lux Reader uses). */
+  storyVoice: "bm_george",
+  /** Run Kokoro on this device when no server speaks for the table (downloads once). */
+  deviceKokoro: false,
   /** Show the sentence being read aloud as a caption. */
   captions: true,
   /** Play scene ambience (on the TV, and on single-device tables). */

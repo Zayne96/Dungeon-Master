@@ -101,10 +101,20 @@ function TvTable({ meta }: { meta: TableMeta }) {
           ...(e.mood ? { mood: e.mood } : {}),
           voice: settings.voice,
           server: settings.serverVoice ? meta?.server : undefined,
+          storyVoice: settings.storyVoice,
+          deviceKokoro: settings.deviceKokoro,
         });
       if (e.type === "roll") setSpotlight(e as RollEvent);
     }
-  }, [events, settings.narrate, settings.voice, settings.serverVoice, meta?.server]);
+  }, [
+    events,
+    settings.narrate,
+    settings.voice,
+    settings.serverVoice,
+    settings.storyVoice,
+    settings.deviceKokoro,
+    meta?.server,
+  ]);
   useEffect(() => () => browserNarrator.stop(), []);
   useEffect(() => {
     if (!spotlight) return;

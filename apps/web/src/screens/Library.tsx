@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { KOKORO_VOICES, kokoroStatus, loadKokoro } from "../state/kokoro";
 import { parsePack, type PackIssue } from "@dnd/content";
 import { Frame, Divider } from "../components/Frame";
 import { packStore, settingsStore, useRuleset } from "../state/stores";
@@ -10,6 +11,7 @@ export function Library() {
   const settings = settingsStore.use();
   const voices = useVoices();
   const server = useGameServer();
+  const kokoro = useSyncExternalStore(kokoroStatus.subscribe, kokoroStatus.get, kokoroStatus.get);
   const { packs: active, issues, ruleset } = useRuleset();
   const [importIssues, setImportIssues] = useState<PackIssue[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -243,18 +245,73 @@ export function Library() {
             }
           />
         </label>
+        <div className="field" style={{ marginTop: "0.6rem" }}>
+          <label htmlFor="story-voice">
+            Storyteller voice (Kokoro, the natural voice from Lux Reader)
+          </label>
+          <select
+            id="story-voice"
+            className="ink-select"
+            value={settings.storyVoice}
+            onChange={(e) => settingsStore.set({ ...settings, storyVoice: e.target.value })}
+          >
+            {Object.entries(KOKORO_VOICES).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input
             type="checkbox"
             checked={settings.serverVoice}
             onChange={(e) => settingsStore.set({ ...settings, serverVoice: e.target.checked })}
           />
-          Use the game server&apos;s storyteller voice
-          {server.tts ? ` (${server.tts})` : " (none set up yet)"}
+          Let the game server speak
+          {server.tts ? ` (${server.tts} is ready)` : " (when one is running)"}
         </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.deviceKokoro}
+            onChange={(e) => {
+              settingsStore.set({ ...settings, deviceKokoro: e.target.checked });
+              if (e.target.checked) void loadKokoro().catch(() => {});
+            }}
+          />
+          Run the storyteller voice on this device when there is no server (downloads about 90 MB
+          once)
+        </label>
+        {settings.deviceKokoro && (
+          <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+            {kokoro.state === "loading"
+              ? `Preparing the voice… ${kokoro.progress}%`
+              : kokoro.state === "ready"
+                ? "The storyteller voice is ready on this device."
+                : kokoro.state === "failed"
+                  ? `The voice could not load here (${kokoro.error}). Your device's own voices will be used.`
+                  : "The voice loads the first time it is needed."}
+          </p>
+        )}
+        <button
+          className="btn small ghost on-parchment"
+          style={{ marginTop: 6, justifySelf: "start" }}
+          onClick={() =>
+            browserNarrator.speak("The torch gutters. Somewhere below, the water begins to sing.", {
+              mood: "eerie",
+              voice: settings.voice,
+              storyVoice: settings.storyVoice,
+              deviceKokoro: settings.deviceKokoro,
+              server: settings.serverVoice && server.tts ? (server.url ?? undefined) : undefined,
+            })
+          }
+        >
+          Hear a sample
+        </button>
         {voices.length > 0 && (
           <div className="field" style={{ marginTop: "0.6rem" }}>
-            <label htmlFor="voice">Narrator voice</label>
+            <label htmlFor="voice">Backup voice (this device&apos;s own)</label>
             <select
               id="voice"
               className="ink-select"
@@ -268,23 +325,6 @@ export function Library() {
                 </option>
               ))}
             </select>
-            <button
-              className="btn small ghost on-parchment"
-              style={{ marginTop: 6, justifySelf: "start" }}
-              onClick={() =>
-                browserNarrator.speak(
-                  "The torch gutters. Somewhere below, the water begins to sing.",
-                  {
-                    mood: "eerie",
-                    voice: settings.voice,
-                    server:
-                      settings.serverVoice && server.tts ? (server.url ?? undefined) : undefined,
-                  },
-                )
-              }
-            >
-              Hear a sample
-            </button>
           </div>
         )}
         <div className="field" style={{ marginTop: "0.6rem" }}>

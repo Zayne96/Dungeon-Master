@@ -34,7 +34,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 ## M5: Voice ✅
 
 - ✅ Push-to-talk speech input; typed actions written out in an animated hand
-- ✅ Storyteller voice through the server (ElevenLabs behind a `TtsProvider`, cached per line), browser voices as the fallback, one queue so lines never overlap
+- ✅ Storyteller voice: Kokoro (free, natural, as in Lux Reader) on the server or in the browser, cached per line; device voices as the fallback; one queue so lines never overlap
 - ✅ Sentence captions on the table and the TV
 
 ## M6: Atmosphere + polish ✅ (first pass)

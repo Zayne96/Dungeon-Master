@@ -73,7 +73,11 @@ const bodies = {
     subscription: subscriptionSchema,
   }),
   unsubscribe: z.object({ endpoint: z.string().max(2000) }),
-  tts: z.object({ text: z.string().min(1).max(3000), mood: z.string().max(20).optional() }),
+  tts: z.object({
+    text: z.string().min(1).max(3000),
+    mood: z.string().max(20).optional(),
+    voice: z.string().max(40).optional(),
+  }),
   move: z.object({
     id: z.string(),
     x: z.number().int().min(0).max(500),
@@ -261,7 +265,7 @@ export function createGameServer(opts: ServerOptions) {
       if (!opts.tts) return send(res, 404, { error: "No narration voice on this server" });
       if (method !== "POST") return send(res, 405, { error: "Method not allowed" });
       const b = parse(bodies.tts, await readJson(req));
-      const out = await opts.tts.synthesize(b.text, b.mood);
+      const out = await opts.tts.synthesize(b.text, b.mood, b.voice);
       res.writeHead(200, {
         "content-type": out.contentType,
         "content-length": out.audio.length,

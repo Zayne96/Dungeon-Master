@@ -81,3 +81,7 @@ Filtered noise and oscillators in Web Audio give rain, drips, wind, crowds and d
 ### 2026-12-15: Native builds deferred to M7
 
 The PWA covers phones and TV browsers today. Capacitor is the plan for app-store phones (OS-level push, mic), and a TV browser or Tauri for the board.
+
+### 2026-12-15: Kokoro replaces ElevenLabs as the storyteller voice
+
+Lux asked for the same free, natural voice engine as Lux Reader: Kokoro-82M through `kokoro-js` (Apache-2.0). It runs on the game server (`KokoroTts`, model downloaded once from Hugging Face, lines cached as WAV), so phones and the TV download nothing. Single-device tables can run it in the browser, loaded from the jsDelivr CDN as Lux Reader does. Default voice `bm_george`; mood sets the pace. ElevenLabs stays as an opt-in (`TTS_PROVIDER=elevenlabs`).

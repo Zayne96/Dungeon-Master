@@ -60,3 +60,30 @@ describe("narration voice", () => {
     expect(JSON.parse(String(seen!.init.body)).voice_settings.speed).toBeGreaterThan(1);
   });
 });
+
+describe("Kokoro voice", () => {
+  it("reads long narration in sentence chunks into one WAV, in the chosen voice and pace", async () => {
+    const { KokoroTts, chunkText } = await import("../src/tts.js");
+    const calls: { text: string; voice: string; speed: number }[] = [];
+    const tts = new KokoroTts({
+      load: async () => ({
+        async generate(text: string, o: { voice: string; speed: number }) {
+          calls.push({ text, ...o });
+          return { audio: new Float32Array(100).fill(0.5), sampling_rate: 24000 };
+        },
+      }),
+    });
+    const long = "The rain will not stop. ".repeat(30);
+    expect(chunkText(long).every((c) => c.length <= 300)).toBe(true);
+    const out = await tts.synthesize(long, "eerie", "bf_emma");
+    expect(out.contentType).toBe("audio/wav");
+    expect(out.audio.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(out.audio.readUInt32LE(24)).toBe(24000);
+    expect(calls.length).toBe(chunkText(long).length);
+    expect(calls[0]).toMatchObject({ voice: "bf_emma" });
+    expect(calls[0]!.speed).toBeLessThan(1);
+    // Unknown voices fall back to the default storyteller.
+    await tts.synthesize("Hello.", undefined, "nobody");
+    expect(calls.at(-1)!.voice).toBe("bm_george");
+  });
+});

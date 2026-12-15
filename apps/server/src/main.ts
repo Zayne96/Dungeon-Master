@@ -31,6 +31,7 @@ const port = Number(process.env.PORT ?? 8787);
 const dataDir = resolve(process.env.DATA_DIR ?? resolve(here, "../data"));
 await mkdir(dataDir, { recursive: true });
 const tts = ttsFromEnv();
+tts?.warm?.();
 const vapid = process.env.PUSH === "off" ? null : await loadVapid(dataDir);
 const { server } = createGameServer({
   dataDir,

@@ -9,8 +9,12 @@ export interface SpeakOptions {
   mood?: string;
   /** Browser voice name to prefer. */
   voice?: string;
-  /** Game server to ask for the premium voice; the browser voice is used if it has none. */
+  /** Game server to ask for the storyteller voice; the browser voice is used if it has none. */
   server?: string | undefined;
+  /** Kokoro voice id for the storyteller (server or this device). */
+  storyVoice?: string;
+  /** Run Kokoro on this device when no server voice is available. */
+  deviceKokoro?: boolean;
 }
 
 export interface Narrator {
@@ -109,6 +113,8 @@ class QueueNarrator implements Narrator {
     const { server } = item.opts;
     let done = false;
     if (server && !voiceless.has(server)) done = await this.playServer(item.text, item.opts, gen);
+    if (!done && item.opts.deviceKokoro && gen === this.generation)
+      done = await this.playDevice(item.text, item.opts, gen);
     if (!done && gen === this.generation) await this.playBrowser(item.text, item.opts, gen);
     if (gen === this.generation) void this.next();
   }
@@ -117,7 +123,11 @@ class QueueNarrator implements Narrator {
       const res = await fetch(`${opts.server}/api/tts`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, ...(opts.mood ? { mood: opts.mood } : {}) }),
+        body: JSON.stringify({
+          text,
+          ...(opts.mood ? { mood: opts.mood } : {}),
+          ...(opts.storyVoice ? { voice: opts.storyVoice } : {}),
+        }),
       });
       if (res.status === 404) {
         voiceless.add(opts.server!);
@@ -125,31 +135,53 @@ class QueueNarrator implements Narrator {
       }
       if (!res.ok) return false;
       const url = URL.createObjectURL(await res.blob());
-      if (gen !== this.generation) return true;
-      const audio = new Audio(url);
-      this.audio = audio;
-      // Captions follow the audio, sentence by sentence, in proportion to length.
-      const parts = sentences(text);
-      const total = parts.reduce((n, p) => n + p.length, 0);
-      audio.ontimeupdate = () => {
-        if (!audio.duration) return;
-        let at = (audio.currentTime / audio.duration) * total;
-        for (const p of parts) {
-          if (at <= p.length) return setCaption(p);
-          at -= p.length;
-        }
-      };
-      await new Promise<void>((resolve) => {
-        audio.onended = () => resolve();
-        audio.onerror = () => resolve();
-        audio.onpause = () => resolve();
-        audio.play().catch(() => resolve());
-      });
+      if (gen === this.generation) await this.playUrl(url, text);
       URL.revokeObjectURL(url);
       return true;
     } catch {
       return false;
     }
+  }
+  private async playDevice(text: string, opts: SpeakOptions, gen: number): Promise<boolean> {
+    try {
+      const { kokoroSpeak } = await import("./kokoro");
+      const speed = MOOD_PACE[opts.mood ?? "calm"]?.rate ?? 0.95;
+      // Sentence by sentence, so the first words come quickly on slower devices.
+      const parts = sentences(text);
+      let next = kokoroSpeak(parts[0]!, opts.storyVoice ?? "bm_george", speed);
+      for (let i = 0; i < parts.length; i++) {
+        const url = await next;
+        if (i + 1 < parts.length)
+          next = kokoroSpeak(parts[i + 1]!, opts.storyVoice ?? "bm_george", speed);
+        if (gen === this.generation) await this.playUrl(url, parts[i]!);
+        URL.revokeObjectURL(url);
+        if (gen !== this.generation) return true;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** Plays audio for a passage, with captions following it sentence by sentence. */
+  private async playUrl(url: string, text: string) {
+    const audio = new Audio(url);
+    this.audio = audio;
+    const parts = sentences(text);
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    audio.ontimeupdate = () => {
+      if (!audio.duration) return;
+      let at = (audio.currentTime / audio.duration) * total;
+      for (const p of parts) {
+        if (at <= p.length) return setCaption(p);
+        at -= p.length;
+      }
+    };
+    await new Promise<void>((resolve) => {
+      audio.onended = () => resolve();
+      audio.onerror = () => resolve();
+      audio.onpause = () => resolve();
+      audio.play().catch(() => resolve());
+    });
   }
   private async playBrowser(text: string, opts: SpeakOptions, gen: number) {
     if (!("speechSynthesis" in window)) return;
