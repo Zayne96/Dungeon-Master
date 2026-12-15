@@ -325,7 +325,9 @@ export function useGameServer(): ServerInfo {
   useEffect(() => {
     const candidates = [
       serverUrl,
-      location.protocol.startsWith("http") ? location.origin : null,
+      import.meta.env.MODE !== "portable" && location.protocol.startsWith("http")
+        ? location.origin
+        : null,
     ].filter((x): x is string => Boolean(x));
     let live = true;
     (async () => {

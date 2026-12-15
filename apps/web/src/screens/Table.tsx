@@ -359,10 +359,10 @@ export function Table({ id }: { id: string }) {
   );
   const sceneMap = s.scene?.map;
   const map = useMemo(
-    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed) : null),
+    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed, sceneMap.tags) : null),
     [sceneMap],
   );
-  const [view, setView] = useState<"story" | "map">("story");
+  const [view, setView] = useState<"story" | "map">("map");
   // Battle starts: show the board.
   const inCombat = Boolean(s.combat);
   useEffect(() => {
@@ -484,7 +484,7 @@ export function Table({ id }: { id: string }) {
                 aria-pressed={controller}
                 title="Controller: just your hero and your actions, while the TV shows the board"
               >
-                {controller ? "📖 Full table" : "🎮 Controller"}
+                {controller ? "Full table" : "Controller"}
               </button>
             )}
             {!controller && (
@@ -493,7 +493,7 @@ export function Table({ id }: { id: string }) {
                 href={href({ name: "tv", id: meta.id })}
                 title="Show the shared board on a TV or big screen"
               >
-                📺 TV view
+                TV view
               </a>
             )}
             {meta.mode === "remote" && <ReminderToggle meta={meta} />}
@@ -505,7 +505,7 @@ export function Table({ id }: { id: string }) {
                 aria-pressed={settings.narrate}
                 title="Read the Dungeon Master's words aloud"
               >
-                {settings.narrate ? "🔊 Narrator on" : "🔈 Narrator off"}
+                {settings.narrate ? "Narrator on" : "Narrator off"}
               </button>
             )}
           </div>
@@ -582,7 +582,7 @@ export function Table({ id }: { id: string }) {
                 className={`btn small ${view === v ? "primary" : "ghost"}`}
                 onClick={() => setView(v)}
               >
-                {v === "story" ? "The story" : "The map"}
+                {v === "story" ? "Story" : "3D board"}
               </button>
             ))}
           </div>
@@ -679,6 +679,15 @@ export function Table({ id }: { id: string }) {
       </div>
 
       <aside className="table-side" style={controller ? { display: "none" } : undefined}>
+        {map && view === "map" && (
+          <section className="side-card passage">
+            <h2 className="side-title">Dungeon Master</h2>
+            <p>
+              {[...events].reverse().find((e) => e.type === "narration")?.text ??
+                s.scene?.description}
+            </p>
+          </section>
+        )}
         <section className="leather-panel side-card">
           <h2 className="display gilt side-title">The party</h2>
           {party.map((c) => {

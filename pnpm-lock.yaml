@@ -69,6 +69,9 @@ importers:
 
   apps/web:
     dependencies:
+      pdfjs-dist:
+        specifier: ^5.7.284
+        version: 5.7.284
       '@dnd/content':
         specifier: workspace:*
         version: link:../../packages/content
@@ -158,6 +161,9 @@ importers:
 
   packages/dm:
     dependencies:
+      '@dnd/mapgen':
+        specifier: workspace:*
+        version: link:../mapgen
       '@anthropic-ai/sdk':
         specifier: ^1.21.0
         version: 1.21.0(zod@4.6.7)

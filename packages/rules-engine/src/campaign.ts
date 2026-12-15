@@ -53,7 +53,7 @@ export interface CampaignState {
   scene: {
     title: string;
     description: string;
-    map?: { kind: string; seed: number };
+    map?: { kind: string; seed: number; tags?: string[]; cast?: string[] };
     ambience?: string;
   } | null;
   party: Record<string, Combatant>;

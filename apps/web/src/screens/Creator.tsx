@@ -1,3 +1,4 @@
+import { Portrait } from "../mini/Viewport";
 import { useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -824,10 +825,15 @@ function IdentityStep({ draft, update }: { draft: Draft; update: (p: Partial<Dra
 
       <div>
         <h3 className="display" style={{ fontSize: "1rem", color: "var(--ink)" }}>
-          Your token
+          Your miniature
         </h3>
         <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", alignItems: "center" }}>
-          <Token style={token} size={120} initials={initialsOf(draft.name)} />
+          <Portrait
+            role={draft.classId ?? "fighter"}
+            race={draft.raceId}
+            paint={token.color}
+            trim={token.frame}
+          />
           <div style={{ display: "grid", gap: "0.6rem", flex: 1, minWidth: 220 }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} aria-label="Sigil">
               {Object.entries(SIGILS).map(([id, s]) => (

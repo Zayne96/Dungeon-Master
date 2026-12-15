@@ -20,6 +20,10 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 
 ## M3: Board + dice ✅
 
+- ✅ Painted 3D figures, rotatable character previews, terrain, lighting, camera controls and movement in the table and TV views
+- ✅ Campaign upload and 3D location previews for digital text, Markdown, text PDFs and structured campaigns
+- 🚧 Scenery comes from an English vocabulary and four terrain types. Future work includes editable placement, additional environments and hand-authored sculpts.
+
 - ✅ `packages/mapgen`: dungeon, cave, town and wilderness maps from a seed; line of sight, pathfinding, difficult terrain
 - ✅ Inked board with soft fog of war, light, animated tokens, click-to-move with path preview and combat movement limits
 - ✅ Physically simulated 3D dice (three + cannon-es) that land on the rolled values

@@ -10,10 +10,11 @@ import "@fontsource/im-fell-english/latin-400.css";
 import "@fontsource/im-fell-english/latin-400-italic.css";
 import "@fontsource/homemade-apple/latin-400.css";
 import "./styles/tome.css";
+import "./styles/atelier.css";
 import { App } from "./App";
 import { registerServiceWorker } from "./state/push";
 
-registerServiceWorker();
+if (import.meta.env.MODE !== "portable") registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

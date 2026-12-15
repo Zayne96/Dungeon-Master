@@ -71,9 +71,7 @@ const MODES: { id: RollMode; label: string }[] = [
 export function DiceTray() {
   const { latest, log, mode, setMode, rollDice } = useDice();
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(
-    () => window.matchMedia?.("(max-width: 700px)").matches ?? false,
-  );
+  const [collapsed, setCollapsed] = useState(true);
   const [shownId, setShownId] = useState<string | null>(null);
   // Show each new roll, then let it fade after a few seconds so it doesn't cover the sheet.
   useEffect(() => {

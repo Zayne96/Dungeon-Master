@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dnd/mapgen": "workspace:*",
     "@anthropic-ai/sdk": "^1.21.0",
     "@dnd/rules-engine": "workspace:*",
     "zod": "^4.1.0"

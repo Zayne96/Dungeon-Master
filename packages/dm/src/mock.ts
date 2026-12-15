@@ -228,7 +228,7 @@ export class MockDm implements DmProvider {
       if (current.hp.dead || current.hp.stable)
         return turn(`${current.name} lies still.`, [{ type: "next_turn" }], [], "sombre");
       return turn(
-        `${current.name} lies in the cold water, fighting for breath.`,
+        `${current.name} falls, fighting for breath.`,
         [
           {
             type: "request_check",
@@ -255,7 +255,7 @@ export class MockDm implements DmProvider {
           "sombre",
         );
       return turn(
-        `${current.name} lunges at ${target.name}, bony fingers raking through the dark water.`,
+        `${current.name} lunges at ${target.name}.`,
         [
           { type: "monster_attack", instanceId: current.id, action: "", targetId: target.id },
           { type: "next_turn" },
@@ -460,8 +460,11 @@ export class MockDm implements DmProvider {
     const sc = ch.scenes[scene];
     const opening = chapter === 0 && scene === 0 && !input.state.scene;
     const text = sc?.description || ch.summary;
+    const intro = firstSentences(book.summary, 2).trim();
     const narration = opening
-      ? `${book.title}. ${firstSentences(book.summary, 2)} ${firstSentences(text, 3)}`
+      ? [book.title + ".", text.trim().startsWith(intro) ? "" : intro, firstSentences(text, 3)]
+          .filter(Boolean)
+          .join(" ")
       : firstSentences(text, 4);
     const actions: DmAction[] = [];
     if (chapter !== (input.state.chapter ?? 0)) actions.push({ type: "chapter", chapter });

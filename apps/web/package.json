@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview",
+    "portable": "node scripts/portable.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "gen:wordmark": "node scripts/build-wordmark.mjs"
   },
   "dependencies": {
+    "pdfjs-dist": "^5.7.284",
     "@dnd/content": "workspace:*",
     "@dnd/dm": "workspace:*",
     "@dnd/mapgen": "workspace:*",

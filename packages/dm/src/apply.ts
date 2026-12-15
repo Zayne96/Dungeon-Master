@@ -1,3 +1,4 @@
+import { planScene, sceneSeed } from "@dnd/mapgen";
 /**
  * Turns a DM turn into validated game events. Anything that names an unknown
  * hero, monster or rule is dropped and reported, so a model mistake can never
@@ -346,16 +347,29 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           ...(a.note ? { note: a.note } : {}),
         });
         break;
-      case "set_scene":
+      case "set_scene": {
+        const book = input.book;
+        const chapter =
+          events.filter((e) => e.type === "chapter.reached").at(-1)?.chapter ?? s.chapter ?? 0;
+        const ch = book?.chapters[chapter];
+        const source = ch?.scenes.find((sc) => sc.title.toLowerCase() === a.title.toLowerCase());
+        const notes =
+          source?.description ?? (ch && !ch.scenes.length ? (ch.text ?? ch.summary) : "");
+        const plan = planScene(a.title, a.description + " " + notes, source?.map ?? a.map);
+        const seed = book ? sceneSeed(book.id, chapter, a.title) : Math.floor(rng() * 2 ** 31);
+        const cast = source?.npcs ?? (!book && a.title === "The Tallow Mill" ? ["The miller"] : []);
+        const noMap = a.map === "none" && (!book || source?.map === "none");
+
         events.push({
           type: "scene.set",
           actor: "dm",
           title: a.title,
           description: a.description,
-          ...(a.map !== "none" ? { map: { kind: a.map, seed: Math.floor(rng() * 2 ** 31) } } : {}),
+          ...(!noMap ? { map: { ...plan, seed, ...(cast.length ? { cast } : {}) } } : {}),
           ambience: a.ambience,
         });
         break;
+      }
       case "journal":
         events.push({ type: "journal.entry", actor: "dm", text: a.text });
         break;

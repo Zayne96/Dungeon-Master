@@ -1,3 +1,5 @@
+import { Upload } from "../mini/Upload";
+import { recruit } from "../mini/party";
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { deriveSheet } from "@dnd/rules-engine";
@@ -115,6 +117,13 @@ export function Tables({ board = false }: { board?: boolean }) {
 
   return (
     <div style={{ display: "grid", gap: "2rem" }}>
+      <Upload
+        selected={(b) => {
+          setBookId(b.id);
+          setName(b.title);
+          setPremise(b.summary);
+        }}
+      />
       {tables.length > 0 && (
         <Frame>
           <h2 className="display" style={{ textAlign: "center" }}>
@@ -218,7 +227,13 @@ export function Tables({ board = false }: { board?: boolean }) {
         <Divider />
         {heroes.length === 0 && !board ? (
           <p className="flavour" style={{ textAlign: "center" }}>
-            Every tale needs a hero. <a href={href({ name: "create" })}>Forge one first.</a>
+            <button
+              className="btn primary"
+              onClick={() => setChosen(recruit(ruleset).map((c) => c.id))}
+            >
+              Use starter party
+            </button>{" "}
+            or <a href={href({ name: "create" })}>forge your own hero</a>
           </p>
         ) : (
           <div style={{ display: "grid", gap: "1.2rem" }}>

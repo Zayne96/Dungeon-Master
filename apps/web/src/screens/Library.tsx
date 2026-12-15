@@ -1,3 +1,4 @@
+import { Upload } from "../mini/Upload";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { KOKORO_VOICES, kokoroStatus, loadKokoro } from "../state/kokoro";
 import { parsePack, type PackIssue } from "@dnd/content";
@@ -55,6 +56,7 @@ export function Library() {
 
   return (
     <div style={{ display: "grid", gap: "1.5rem" }}>
+      <Upload />
       <Frame>
         <h1 className="display" style={{ color: "var(--blood)" }}>
           The Library

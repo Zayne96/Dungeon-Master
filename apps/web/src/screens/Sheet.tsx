@@ -1,3 +1,4 @@
+import { Portrait } from "../mini/Viewport";
 import { useState } from "react";
 import { motion } from "motion/react";
 import {
@@ -12,11 +13,10 @@ import {
   type CharacterSheet,
 } from "@dnd/rules-engine";
 import { Frame, Divider } from "../components/Frame";
-import { Token } from "../components/Sigil";
+
 import { useDice } from "../state/dice";
 import { characterStore, saveCharacter, deleteCharacter, useRuleset } from "../state/stores";
 import { navigate } from "../state/router";
-import { defaultToken, initialsOf } from "./creator-logic";
 
 export function Sheet({ id }: { id: string }) {
   const characters = characterStore.use();
@@ -137,11 +137,7 @@ function SheetView({ c, s }: { c: Character; s: CharacterSheet }) {
     >
       <Frame>
         <header style={{ display: "flex", gap: "1.4rem", alignItems: "center", flexWrap: "wrap" }}>
-          <Token
-            style={c.token ?? defaultToken(c.classId)}
-            size={120}
-            initials={initialsOf(c.name)}
-          />
+          <Portrait role={c.classId} race={c.raceId} paint={c.token?.color} trim={c.token?.frame} />
           <div style={{ flex: 1, minWidth: 220 }}>
             <h1
               className="display"

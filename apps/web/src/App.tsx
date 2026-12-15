@@ -123,7 +123,7 @@ export function App() {
           Build {__BUILD__}
         </footer>
         {/* At the table, rolls live in the story itself. */}
-        {route.name !== "table" && <DiceTray />}
+        {route.name !== "table" && route.name !== "home" && <DiceTray />}
         <DiceStage />
       </div>
     </DiceProvider>

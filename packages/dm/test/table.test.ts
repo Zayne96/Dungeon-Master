@@ -223,8 +223,11 @@ describe("adventure books", () => {
     await t.runDm();
     expect(t.state.chapter).toBe(0);
     expect(t.state.scene?.title ?? "").toMatch(/Shurgaard/);
+    expect(t.state.scene?.map?.tags).toEqual(expect.arrayContaining(["ice", "market"]));
+    expect(t.state.scene?.map?.cast).toContain("Elder Thora Iceheart");
     await t.say(hero.id, "We head out and move on to the forest.");
     expect(t.state.chapter).toBe(1);
+    expect(t.state.scene?.map?.kind).toBe("wilderness");
     expect(Object.values(t.state.monsters).some((m) => m.monsterId === "winter-wolf")).toBe(true);
   });
 

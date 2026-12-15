@@ -2,3 +2,5 @@ pnpm-lock.yaml
 dist
 node_modules
 packages/content/open-adventures/*.md
+
+docs/index.html

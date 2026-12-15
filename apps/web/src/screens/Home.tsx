@@ -1,136 +1,149 @@
-import { motion } from "motion/react";
+import { useState } from "react";
 import { deriveSheet } from "@dnd/rules-engine";
-import { Frame, Divider } from "../components/Frame";
-import { InkReveal } from "../components/Ink";
 import { Token } from "../components/Sigil";
-import { Wordmark } from "../brand/Logo";
-import { characterStore, useRuleset } from "../state/stores";
-import { href } from "../state/router";
+import { characterStore, useRuleset, packStore } from "../state/stores";
+import { href, navigate } from "../state/router";
 import { defaultToken, initialsOf } from "./creator-logic";
-
+import { createTable, tableStore } from "../state/tables";
+import { Viewport, emptyWorld } from "../mini/Viewport";
+import { guild, recruit } from "../mini/party";
 export function Home() {
-  const characters = characterStore.use();
+  const heroes = characterStore.use();
   const { ruleset } = useRuleset();
+  const latest = tableStore.use()[0];
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function start() {
+    if (latest) {
+      navigate({ name: "table", id: latest.id });
+      return;
+    }
+    try {
+      setBusy(true);
+      const party = heroes.length ? heroes.slice(0, 4) : recruit(ruleset);
+      const meta = await createTable({
+        name: "The Singing Below the Mill",
+        premise: "The miller’s daughter vanished below a flooded mill.",
+        heroes: party,
+        server: null,
+        packs: packStore.get(),
+        rules: ruleset,
+      });
+      navigate({ name: "table", id: meta.id });
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+  const gallery = heroes.length
+    ? heroes
+        .slice(0, 3)
+        .map((c) => ({
+          name: c.name,
+          role: c.classId,
+          race: c.raceId,
+          paint: c.token?.color,
+          trim: c.token?.frame,
+        }))
+    : guild;
   return (
-    <div style={{ display: "grid", gap: "2rem" }}>
-      <section style={{ textAlign: "center", padding: "clamp(1.5rem, 6vw, 4rem) 1rem 0" }}>
-        <motion.h1
-          initial={{ opacity: 0, scale: 0.94, filter: "blur(6px)" }}
-          animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-          transition={{ duration: 1.6, ease: [0.22, 1, 0.36, 1] }}
-          style={{ margin: "0 auto 0.6rem", display: "flex", justifyContent: "center" }}
-        >
-          <Wordmark width="min(620px, 92vw)" />
-        </motion.h1>
-        <InkReveal
-          as="p"
-          className="flavour on-dark"
-          delay={0.6}
-          text="Pull up a chair by the fire, traveller. The tome is open, and the story waits for its heroes."
-        />
-        <motion.div
-          className="mode-grid"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 1.2 }}
-        >
-          <a className="mode-card leather-panel" href={href({ name: "tables", board: true })}>
-            <span className="mode-icon" aria-hidden="true">
-              🖥
-            </span>
-            <span className="display gilt mode-title">Board &amp; DM screen</span>
-            <span className="mode-text">
-              For the TV or computer. Shows the map, the story and whose turn it is. Players join
-              with the room code.
-            </span>
+    <div className="lobby">
+      <div className="prologue">
+        <div className="lede">
+          <div className="eyebrow">The adventurers’ hall</div>
+          <h1>
+            {latest?.name ?? (
+              <>
+                The Singing
+                <br />
+                <em>Below the Mill</em>
+              </>
+            )}
+          </h1>
+          <p>
+            {latest
+              ? "Your party awaits. Return to the table or choose another adventure below."
+              : "Three travellers, a missing girl and a voice beneath the millstones. The rain hasn’t stopped in days."}
+          </p>
+          <div className="start-row">
+            <button className="btn primary" onClick={start} disabled={busy}>
+              {latest
+                ? "Resume adventure"
+                : heroes.length
+                  ? "Begin adventure"
+                  : "Play with starter party"}{" "}
+              <span>→</span>
+            </button>
+            <a href="#/tables">Choose campaign</a>
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </div>
+        <div className="gallery">
+          <div className="dial" />
+          <Viewport
+            world={{
+              ...emptyWorld,
+              showcase: true,
+              pieces: gallery.map((p, i) => ({
+                ...p,
+                id: i === 0 ? "lead" : String(i),
+                x: [0, -1.55, 1.55][i]!,
+                y: i ? -0.72 : 0.46,
+              })),
+            }}
+          />
+          <span className="eyebrow">Drag to rotate</span>
+        </div>
+      </div>
+      <div className="doors">
+        {[
+          ["01", "Host a table", "Open the shared board on a TV or computer.", "#/tables/board"],
+          ["02", "Join a party", "Use a room code to play from your phone.", "#/join"],
+          ["03", "Import a campaign", "Build a map from an adventure book.", "#/tables"],
+        ].map(([n, title, copy, url]) => (
+          <a key={n} href={url}>
+            <small>{n}</small>
+            <div>
+              <h2>{title}</h2>
+              <p>{copy}</p>
+            </div>
+            <span aria-hidden="true">→</span>
           </a>
-          <a className="mode-card leather-panel" href={href({ name: "join", code: "" })}>
-            <span className="mode-icon" aria-hidden="true">
-              📱
-            </span>
-            <span className="display gilt mode-title">Player controller</span>
-            <span className="mode-text">
-              For your phone. Enter the room code from the board, pick your hero, then act and roll
-              from here.
-            </span>
-          </a>
-          <a className="mode-card leather-panel" href={href({ name: "tables" })}>
-            <span className="mode-icon" aria-hidden="true">
-              🎲
-            </span>
-            <span className="display gilt mode-title">Play on this device</span>
-            <span className="mode-text">Everything on one screen: story, map and your heroes.</span>
-          </a>
-        </motion.div>
-        <div style={{ marginTop: "1.2rem" }}>
-          <a
-            className="btn ghost"
-            href={href({ name: "create" })}
-            style={{ textDecoration: "none" }}
-          >
-            Forge a new hero
+        ))}
+      </div>
+      <section className="roster">
+        <div>
+          <h2>Hall of Heroes</h2>
+          <a className="btn ghost small" href="#/create">
+            + Forge a hero
           </a>
         </div>
-      </section>
-
-      <Frame>
-        <h2 className="display" style={{ color: "var(--ink)", textAlign: "center" }}>
-          Hall of Heroes
-        </h2>
-        <Divider />
-        {characters.length === 0 ? (
-          <p className="flavour" style={{ textAlign: "center" }}>
-            The hall stands empty. Its first portrait is yours to paint.
-          </p>
+        {!heroes.length ? (
+          <p>Start with Seren, Thorn and Ilya or forge your own hero.</p>
         ) : (
           <div className="card-grid">
-            {characters.map((c, i) => {
-              let line = "";
+            {heroes.map((c) => {
+              let detail = "Missing content pack";
               try {
                 const s = deriveSheet(c, ruleset);
-                line = `Level ${c.level} ${s.race.name} ${s.class.name}`;
-              } catch {
-                line = "Missing content pack";
-              }
+                detail = "Level " + c.level + " · " + s.race.name + " " + s.class.name;
+              } catch {}
               return (
-                <motion.a
-                  key={c.id}
-                  href={href({ name: "sheet", id: c.id })}
-                  className="choice-card"
-                  style={{ textDecoration: "none", display: "flex", gap: 12, alignItems: "center" }}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.06 }}
-                >
+                <a className="choice-card" href={href({ name: "sheet", id: c.id })} key={c.id}>
                   <Token
                     style={c.token ?? defaultToken(c.classId)}
-                    size={64}
+                    size={54}
                     initials={initialsOf(c.name)}
                   />
                   <div>
                     <h3>{c.name}</h3>
-                    <p className="flavour">{line}</p>
+                    {detail}
                   </div>
-                </motion.a>
+                </a>
               );
             })}
           </div>
         )}
-      </Frame>
-
-      <section
-        className="leather-panel"
-        style={{ padding: "1.5rem", border: "1px solid rgba(201,154,59,0.25)" }}
-      >
-        <h2 className="display gilt" style={{ fontSize: "1.1rem" }}>
-          How a game night works
-        </h2>
-        <p style={{ opacity: 0.85, marginTop: 0 }}>
-          On the TV or computer, choose Board &amp; DM screen and start an adventure. It shows a
-          room code and a QR code. Each player opens this app on their phone, chooses Player
-          controller, enters the code and picks a hero. The board tells the story and shows the map;
-          phones are for acting, talking and rolling.
-        </p>
       </section>
     </div>
   );

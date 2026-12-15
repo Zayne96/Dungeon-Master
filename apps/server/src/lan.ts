@@ -18,9 +18,16 @@ function rank(ip: string): number {
   return 5; // public or VPN-style ranges (e.g. 26.x, 25.x, 100.64.x)
 }
 
-export function lanAddresses(
-  ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
-): string[] {
+function interfaces() {
+  // Restricted runtimes may deny network adapter enumeration. Keep local play available.
+  try {
+    return networkInterfaces();
+  } catch {
+    return {};
+  }
+}
+
+export function lanAddresses(ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = interfaces()): string[] {
   const all = Object.entries(ifaces).flatMap(([name, list]) =>
     (list ?? [])
       .filter((a) => a.family === "IPv4" && !a.internal)

@@ -67,7 +67,7 @@ export type CampaignEventBody =
       type: "scene.set";
       title: string;
       description: string;
-      map?: { kind: string; seed: number };
+      map?: { kind: string; seed: number; tags?: string[]; cast?: string[] };
       ambience?: string;
     }
   | {

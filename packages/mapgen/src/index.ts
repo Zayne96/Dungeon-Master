@@ -1,3 +1,5 @@
+import { furnish, type Prop } from "./design.js";
+export { planScene, sceneSeed } from "./design.js";
 /**
  * Procedural battle maps. Pure and seeded: the same kind and seed always give
  * the same map, so the server only stores (kind, seed) and every screen draws
@@ -30,7 +32,7 @@ export interface Rect extends Pt {
   h: number;
 }
 export interface Feature extends Pt {
-  type: "altar" | "chest" | "pillar" | "statue" | "well" | "campfire" | "barrel";
+  type: Prop | "altar" | "chest" | "pillar" | "statue" | "well" | "campfire" | "barrel";
 }
 
 export interface GameMap {
@@ -38,6 +40,7 @@ export interface GameMap {
   seed: number;
   width: number;
   height: number;
+  tags?: string[];
   tiles: Tile[];
   rooms: Rect[];
   /** Where the party enters, best first. */
@@ -392,7 +395,7 @@ function ringAround(tiles: Tile[], c: Pt, n: number): Pt[] {
   return out;
 }
 
-function largestRegion(tiles: Tile[]): Set<number> {
+export function largestRegion(tiles: Tile[]): Set<number> {
   const seen = new Set<number>();
   let best = new Set<number>();
   for (let i = 0; i < tiles.length; i++) {
@@ -425,7 +428,7 @@ function largestRegion(tiles: Tile[]): Set<number> {
   return best;
 }
 
-export function generateMap(kind: string, seed: number): GameMap {
+export function generateMap(kind: string, seed: number, tags?: string[]): GameMap {
   const k: MapKind = kind === "cave" || kind === "town" || kind === "wilderness" ? kind : "dungeon";
   const rng = seededRng(seed);
   const body =
@@ -436,7 +439,8 @@ export function generateMap(kind: string, seed: number): GameMap {
         : k === "wilderness"
           ? wilderness(rng)
           : dungeon(rng);
-  return { kind: k, seed, ...body };
+  const map = { kind: k, seed, ...body };
+  return tags ? furnish(map, tags) : map;
 }
 
 /** Bresenham line of sight between cell centres. The end cell itself may be opaque (you see the wall). */
