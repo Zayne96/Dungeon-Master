@@ -1,3 +1,4 @@
+import { playDice, type ThrownDie } from "./dice-theatre";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import {
   EventLog,
@@ -33,7 +34,14 @@ export function DiceProvider({ children }: { children: ReactNode }) {
   const push = useCallback(
     (e: Omit<RollEvent, "id" | "at">) => {
       const full = log.append(e) as RollEvent;
-      setEvents([...log.all()]);
+      // Throw the 3D dice first (if enabled); the tray shows the result as they settle.
+      const dice: ThrownDie[] =
+        e.result.kind === "d20"
+          ? e.result.roll.rolls.map((value) => ({ sides: 20, value }))
+          : e.result.roll.terms.flatMap((t) =>
+              t.dice.map((d) => ({ sides: d.sides, value: d.value })),
+            );
+      void playDice(dice).then(() => setEvents([...log.all()]));
       return full;
     },
     [log],

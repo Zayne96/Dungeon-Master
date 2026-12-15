@@ -57,6 +57,15 @@ const bodies = {
     faces: z.array(z.number().int().min(1).max(100)).max(40).optional(),
   }),
   undo: z.object({ eventId: z.string() }),
+  move: z.object({
+    id: z.string(),
+    x: z.number().int().min(0).max(500),
+    y: z.number().int().min(0).max(500),
+    revealed: z
+      .array(z.tuple([z.number().int(), z.number().int()]))
+      .max(5000)
+      .default([]),
+  }),
 };
 
 function rulesFor(meta: CampaignMeta) {
@@ -285,6 +294,17 @@ export function createGameServer(opts: ServerOptions) {
       case "undo": {
         const b = parse(bodies.undo, body);
         await entry.table.undo(b.eventId);
+        return send(res, 200, { ok: true });
+      }
+      case "move": {
+        const b = parse(bodies.move, body);
+        if (!entry.table.state.party[b.id]) throw new HttpError(400, "Only heroes move from here");
+        await entry.table.append([
+          { type: "token.moved", actor: b.id, tokenId: b.id, x: b.x, y: b.y },
+          ...(b.revealed.length
+            ? [{ type: "fog.revealed" as const, actor: b.id, cells: b.revealed }]
+            : []),
+        ]);
         return send(res, 200, { ok: true });
       }
       case "dm":

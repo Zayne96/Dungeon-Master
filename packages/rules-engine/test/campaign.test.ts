@@ -161,7 +161,7 @@ describe("campaign reducer", () => {
       map: { kind: "dungeon", seed: 1 },
     });
     l.append({ type: "fog.revealed", actor: "system", cells: [[1, 1]] });
-    l.append({ type: "token.moved", actor: "pc1", id: "pc1", x: 1, y: 1 });
+    l.append({ type: "token.moved", actor: "pc1", tokenId: "pc1", x: 1, y: 1 });
     expect(Object.keys(foldCampaign(l.all()).fog)).toEqual(["1,1"]);
     l.append({
       type: "scene.set",

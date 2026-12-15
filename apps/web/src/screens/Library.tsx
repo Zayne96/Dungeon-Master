@@ -179,6 +179,14 @@ export function Library() {
           Reduce motion (no page turns, ink bleeds or tumbling dice)
         </label>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: "0.6rem" }}>
+          <input
+            type="checkbox"
+            checked={settings.dice3d}
+            onChange={(e) => settingsStore.set({ ...settings, dice3d: e.target.checked })}
+          />
+          Throw 3D dice (physically simulated; turns off with reduced motion)
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: "0.6rem" }}>
           Text size
           <input
             type="range"

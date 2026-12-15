@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { currentTurn, type Combatant, type GameEvent, type RollEvent } from "@dnd/rules-engine";
+import { generateMap } from "@dnd/mapgen";
+import { Board } from "../components/Board";
+import {
+  deriveSheet,
+  currentTurn,
+  type Combatant,
+  type GameEvent,
+  type RollEvent,
+} from "@dnd/rules-engine";
 import { liveEvents } from "@dnd/dm";
 import { Frame, Divider } from "../components/Frame";
 import { InkReveal } from "../components/Ink";
@@ -310,6 +318,18 @@ export function Table({ id }: { id: string }) {
   }, [events, settings.narrate, settings.voice]);
   useEffect(() => () => browserNarrator.stop(), []);
 
+  const sceneMap = s.scene?.map;
+  const map = useMemo(
+    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed) : null),
+    [sceneMap],
+  );
+  const [view, setView] = useState<"story" | "map">("story");
+  // Battle starts: show the board.
+  const inCombat = Boolean(s.combat);
+  useEffect(() => {
+    if (inCombat) setView("map");
+  }, [inCombat]);
+
   const feedEnd = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Braces matter: newer browsers return a promise from scrollIntoView.
@@ -331,6 +351,16 @@ export function Table({ id }: { id: string }) {
   const suggestions =
     lastNarration?.type === "narration" && !snap.thinking ? (lastNarration.suggestions ?? []) : [];
   const pending = Object.entries(s.pendingChecks);
+  const stepsFor = (hid: string) => {
+    if (!s.combat) return Infinity;
+    if (turn?.id !== hid) return 0;
+    const h = heroes.find((x) => x.id === hid);
+    try {
+      return h ? Math.floor(deriveSheet(h, ruleset).speed / 5) : 6;
+    } catch {
+      return 6;
+    }
+  };
   const turn = currentTurn(s);
   const freshFrom = Math.max(0, events.length - 4);
   const party = Object.values(s.party);
@@ -380,7 +410,36 @@ export function Table({ id }: { id: string }) {
             </button>
           </div>
         </header>
-        <Frame className="story" padded>
+        {map && (
+          <div className="view-tabs" role="tablist" aria-label="View">
+            {(["story", "map"] as const).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                className={`btn small ${view === v ? "primary" : "ghost"}`}
+                onClick={() => setView(v)}
+              >
+                {v === "story" ? "The story" : "The map"}
+              </button>
+            ))}
+          </div>
+        )}
+        {map && view === "map" && (
+          <Board
+            map={map}
+            state={s}
+            heroes={heroes}
+            movable={meta.heroIds}
+            stepsFor={stepsFor}
+            onMove={(hid, to, revealed) => void client.move(hid, to.x, to.y, revealed)}
+          />
+        )}
+        <Frame
+          className="story"
+          padded
+          style={view === "map" && map ? { display: "none" } : undefined}
+        >
           <div className="story-feed" aria-live="polite">
             {events.map((e, i) => (
               <StoryLine key={e.id} e={e} fresh={i >= freshFrom} nameOf={nameOf} />

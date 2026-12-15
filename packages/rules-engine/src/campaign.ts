@@ -305,7 +305,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         conditions: c.conditions.filter((x) => x !== e.condition),
       }));
     case "token.moved":
-      return { ...s, positions: { ...s.positions, [e.id]: { x: e.x, y: e.y } } };
+      return { ...s, positions: { ...s.positions, [e.tokenId]: { x: e.x, y: e.y } } };
     case "fog.revealed": {
       const fog = { ...s.fog };
       for (const [x, y] of e.cells) fog[`${x},${y}`] = true;

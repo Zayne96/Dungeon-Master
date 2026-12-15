@@ -17,6 +17,7 @@ import {
 } from "@dnd/rules-engine";
 import { GameTable, MockDm, foldEvents, rollForRequest, type EventStore } from "@dnd/dm";
 import { createPersistedStore } from "./persist";
+import { playDice, recordingFaces } from "./dice-theatre";
 import { characterStore, newId, settingsStore } from "./stores";
 
 export interface TableMeta {
@@ -47,18 +48,8 @@ export interface TableClient {
   say(characterId: string, text: string, via: "voice" | "text"): Promise<void>;
   roll(requestId: string): Promise<void>;
   undo(eventId: string): Promise<void>;
+  move(id: string, x: number, y: number, revealed: [number, number][]): Promise<void>;
   close(): void;
-}
-
-/** Records every face a roll uses, so the server can replay the same dice. */
-function recordingFaces(): { source: FaceSource; faces: number[] } {
-  const faces: number[] = [];
-  const source: FaceSource = (sides) => {
-    const f = Math.floor(Math.random() * sides) + 1;
-    faces.push(f);
-    return f;
-  };
-  return { source, faces };
 }
 
 class LocalStore implements EventStore {
@@ -105,6 +96,7 @@ abstract class BaseClient implements TableClient {
   abstract say(characterId: string, text: string, via: "voice" | "text"): Promise<void>;
   abstract roll(requestId: string): Promise<void>;
   abstract undo(eventId: string): Promise<void>;
+  abstract move(id: string, x: number, y: number, revealed: [number, number][]): Promise<void>;
   close() {}
 }
 
@@ -152,17 +144,25 @@ export class LocalClient extends BaseClient {
     const p = this.table.state.pendingChecks[requestId];
     const hero = heroesFor(this.meta).find((h) => h.id === p?.characterId);
     if (!p || !hero) return;
+    const rec = recordingFaces();
     const e = rollForRequest(
       this.table.state,
       requestId,
       deriveSheet(hero, this.rules),
-      recordingFaces().source,
+      rec.source,
     );
+    await playDice(rec.dice);
     if (e.length) await this.table.append(e);
     await this.dm();
   }
   async undo(eventId: string) {
     await this.table.undo(eventId);
+  }
+  async move(id: string, x: number, y: number, revealed: [number, number][]) {
+    await this.table.append([
+      { type: "token.moved", actor: id, tokenId: id, x, y },
+      ...(revealed.length ? [{ type: "fog.revealed" as const, actor: id, cells: revealed }] : []),
+    ]);
   }
 }
 
@@ -237,10 +237,14 @@ export class RemoteClient extends BaseClient {
     // Roll here, where the player can see the dice; the server replays the same faces.
     const rec = recordingFaces();
     if (hero) rollForRequest(this.snap.state, requestId, deriveSheet(hero, this.rules), rec.source);
+    await playDice(rec.dice);
     await this.post("roll", { requestId, ...(rec.faces.length ? { faces: rec.faces } : {}) });
   }
   async undo(eventId: string) {
     await this.post("undo", { eventId });
+  }
+  async move(id: string, x: number, y: number, revealed: [number, number][]) {
+    await this.post("move", { id, x, y, revealed });
   }
   override close() {
     this.closed = true;

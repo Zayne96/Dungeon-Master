@@ -14,6 +14,8 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   narrate: true,
   /** Preferred speech-synthesis voice name. */
   voice: "",
+  /** Throw physically simulated 3D dice for rolls. */
+  dice3d: true,
 });
 
 export function useRuleset() {

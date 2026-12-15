@@ -4,6 +4,7 @@ import { useRoute, href } from "./state/router";
 import { settingsStore } from "./state/stores";
 import { DiceProvider } from "./state/dice";
 import { DiceTray } from "./components/DiceTray";
+import { DiceStage } from "./components/DiceStage";
 import { Home } from "./screens/Home";
 import { Creator } from "./screens/Creator";
 import { Sheet } from "./screens/Sheet";
@@ -90,6 +91,7 @@ export function App() {
         </footer>
         {/* At the table, rolls live in the story itself. */}
         {route.name !== "table" && <DiceTray />}
+        <DiceStage />
       </div>
     </DiceProvider>
   );

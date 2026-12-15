@@ -101,7 +101,7 @@ export type CampaignEventBody =
   | { type: "death-save"; targetId: string; natural: number }
   | { type: "condition.added"; targetId: string; condition: Condition }
   | { type: "condition.removed"; targetId: string; condition: Condition }
-  | { type: "token.moved"; id: string; x: number; y: number }
+  | { type: "token.moved"; tokenId: string; x: number; y: number }
   | { type: "fog.revealed"; cells: [number, number][] }
   | { type: "slot.spent"; characterId: string; level: number }
   | { type: "rest.taken"; kind: "short" | "long"; characterIds: string[] }
