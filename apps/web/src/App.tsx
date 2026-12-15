@@ -8,6 +8,7 @@ import { Home } from "./screens/Home";
 import { Creator } from "./screens/Creator";
 import { Sheet } from "./screens/Sheet";
 import { Library } from "./screens/Library";
+import { Chapel } from "./chapel/Chapel";
 import { Crest } from "./brand/Logo";
 
 export function App() {
@@ -19,6 +20,7 @@ export function App() {
     document.body.classList.toggle("reduce-motion", settings.reducedMotion);
   }, [settings]);
 
+  if (route.name === "chapel") return <Chapel />;
   const key = route.name === "sheet" ? `sheet-${route.id}` : route.name;
 
   return (
@@ -30,6 +32,7 @@ export function App() {
             <span className="display gilt brand-name">D&amp;D Digital</span>
           </a>
           <nav className="topnav" aria-label="Main">
+            <a href="#/chapel">Play</a>
             <a
               href={href({ name: "home" })}
               aria-current={route.name === "home" ? "page" : undefined}

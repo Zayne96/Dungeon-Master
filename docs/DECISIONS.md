@@ -45,3 +45,11 @@ Parchment, leather, gilt, tokens, sigils and dice are drawn in code. No download
 ### 2026-12-15: 2D animated dice now, 3D physics in M3
 
 The M1 dice tray shows every die with a tumble animation. Physically simulated 3D dice belong with the board work.
+
+### 2026-12-15 | A playable authored fallback
+
+This branch opens on a solo chapter with a prebuilt guest. The original hero hall stays at `#/`. The controller derives options from the existing campaign log and freezes the bonus when a check is requested. Human and model narration can add a skill check and local narrative consequences. The model may select only a currently available authored transition. This bounds its authority and keeps offline play complete.
+
+### 2026-12-15 | Personal hosting and presentation
+
+The host listens on loopback and forwards explicitly submitted custom actions to an optional local provider. No remote service, credentials or infrastructure are required for authored play. The two illustrated scene plates were generated for this chapter with OpenAI image generation and encoded as WebP. Hand-drawn interface glyphs, CSS motion and synthesised cues accompany the existing fonts and tokens. The illustrations serve as a point-and-click map while 3D terrain is pending.

@@ -95,12 +95,15 @@ export function Home() {
         style={{ padding: "1.5rem", border: "1px solid rgba(201,154,59,0.25)" }}
       >
         <h2 className="display gilt" style={{ fontSize: "1.1rem" }}>
-          What lies ahead
+          The Bell Under the Chapel
         </h2>
         <p style={{ opacity: 0.85, marginTop: 0 }}>
-          This first chapter holds the rules engine, hero creation and the living character sheet.
-          Next come the AI Dungeon Master, the procedurally drawn board with dice you throw
-          yourself, the TV and phone pairing for your party, and a narrator's voice to carry it all.
+          The ferryman has a job for you. Take the receipt to the chapel and find out why the bell
+          still rings.
+        </p>
+        <p>
+          <a href="#/chapel">Play the chapter</a> · Select the hero token in the scene to change
+          adventurers.
         </p>
       </section>
     </div>

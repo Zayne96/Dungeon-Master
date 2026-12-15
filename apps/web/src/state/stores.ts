@@ -32,3 +32,5 @@ export function deleteCharacter(id: string) {
 export function newId(prefix = "pc") {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
+
+export const chapelSeat = createPersistedStore("dd.chapel.seat", "guest");

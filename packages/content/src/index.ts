@@ -21,3 +21,4 @@ export const BUILT_IN_PACKS: ContentPack[] = [srdPack, originalsPack].map((p) =>
 export function defaultRuleset(extra: ContentPack[] = []): BuiltRuleset {
   return buildRuleset([...BUILT_IN_PACKS, ...extra]);
 }
+export * as chapel from "./packs/chapel.js";

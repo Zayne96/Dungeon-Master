@@ -1,3 +1,4 @@
+import { chapelSeat } from "../state/stores";
 import { useState } from "react";
 import { motion } from "motion/react";
 import {
@@ -175,6 +176,15 @@ function SheetView({ c, s }: { c: Character; s: CharacterSheet }) {
                 ))}
               </select>
             </label>
+            <button
+              className="btn primary small"
+              onClick={() => {
+                chapelSeat.set(c.id);
+                navigate({ name: "chapel" });
+              }}
+            >
+              Play chapter
+            </button>
             <button className="btn small ghost on-parchment" onClick={exportJson}>
               Export
             </button>

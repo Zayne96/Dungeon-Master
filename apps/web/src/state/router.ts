@@ -1,9 +1,14 @@
 import { useSyncExternalStore } from "react";
 
 export type Route =
-  { name: "home" } | { name: "create" } | { name: "sheet"; id: string } | { name: "library" };
+  | { name: "chapel" }
+  | { name: "home" }
+  | { name: "create" }
+  | { name: "sheet"; id: string }
+  | { name: "library" };
 
 function parse(hash: string): Route {
+  if (!hash || hash === "#/chapel") return { name: "chapel" };
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "create") return { name: "create" };
   if (parts[0] === "sheet" && parts[1]) return { name: "sheet", id: decodeURIComponent(parts[1]) };
@@ -27,6 +32,8 @@ export function useRoute(): Route {
 
 export function href(r: Route): string {
   switch (r.name) {
+    case "chapel":
+      return "#/chapel";
     case "home":
       return "#/";
     case "create":

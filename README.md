@@ -1,20 +1,33 @@
 # D&D Digital
 
-A premium digital tabletop where an AI (or a human) runs your Dungeons & Dragons 5e campaigns. A TV shows the shared board, every player's phone is their own character sheet, dice tray and microphone, and the whole table feels like playing inside an illuminated tome.
+## The Bell Under the Chapel
 
-> **Status: Milestone 1.** Rules engine, content packs, hero creation and an interactive character sheet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+A solo mystery for a guest rogue or one of your own heroes. Follow the ferryman’s instructions, or find another way into the chapel. Your discoveries change which of five endings you can reach.
 
-## Quick start
+**[Download Chapel-Play.zip](https://github.com/Zayne96/Dungeon-Master/raw/refs/heads/codex/bell-under-the-chapel/Chapel-Play.zip)** · [Phone view](docs/chapel-phone.jpg) · [Undercroft](docs/undercroft.jpg)
 
-```bash
-corepack enable          # once, provides pnpm
-pnpm install
-pnpm dev                 # http://localhost:5173
-pnpm test                # all unit tests
-pnpm typecheck && pnpm build
+![The causeway in the playable chapter](docs/chapel.jpg)
+
+Extract the ZIP and open **Chapel.html** in a desktop browser. No installation is needed. Select the gold markers or the written choices. Open the token to switch heroes, the satchel to inspect discoveries, or the journal to save your chronicle as text. Character sheets now have a **Play chapter** button.
+
+A custom action can be handed to a human DM on the same screen. The DM can narrate or request a check with distinct outcomes. Browser speech services are optional and dictation may use an online service. The optional AI mode needs the local host below. The ZIP works independently for written play and human rulings.
+
+Saves are per hero in the current browser. Use a single tab. Opening the game at another origin, clearing storage, moving the local file or changing browser profiles can separate you from your save. For a consistent origin use the local host. The text journal is a readable record, not an importable backup.
+
+## Run from source
+
+Use Node 22.9+ and the pnpm version pinned in package.json.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm play
 ```
 
-Node 22+ required.
+Open [the local table](http://127.0.0.1:4173/) after the build. To enable optional custom AI actions, copy `.env.example` to `.env`, set `DM_MODEL` to an installed local chat model and set `DM_URL` to its loopback chat completions endpoint. The default is `http://127.0.0.1:8080/v1/chat/completions`. Restart the host and check **Table settings**. The model must return structured JSON. On a failed request the draft stays editable. Pass it to a human or retry. Keep secrets out of browser assets.
+
+Developer commands include `pnpm dev` for the static client, `pnpm test`, `pnpm typecheck` and `pnpm build`. Run `python scripts/portable.py` after the production build to regenerate the archive.
+
+This branch is a playable chapter in progress. Remote seats, private shared saves, TV pairing, a procedural 3D board and a dedicated narrator voice pack remain future work.
 
 ## Repository layout
 
@@ -28,7 +41,7 @@ Node 22+ required.
 
 ## For AI contributors
 
-Read [docs/MASTER_PROMPT.md](docs/MASTER_PROMPT.md) first, then `docs/HANDOFF.md` for where the last session stopped.
+Read the [personal project brief](MASTER_PROMPT.md) and [earlier engineering instructions](docs/MASTER_PROMPT.md) first, then `docs/HANDOFF.md` for where the last session stopped.
 
 ## Legal
 

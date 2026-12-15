@@ -1,5 +1,14 @@
 # Roadmap
 
+## Chapel branch progress
+
+- [x] Solo chapter with an illustrated, interactive island and undercroft, hero selection, persistent checks, five endings and journal export.
+- [x] In-person DM rulings for custom actions, browser narration and optional dictation. Speech support depends on the device.
+- [x] Local chat-completion adapter and offline archive. Transport exercised with a fixture.
+- [ ] M2 remains in progress. Verify genuine model improvisation, long-term recall and a recoverable host save. The later 3D, multiplayer and bespoke voice milestones remain open.
+
+The original planning notes below predate this iteration and the rules changes in `68f6a74`.
+
 Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 
 ## M1: Rules engine + character sheet ✅
