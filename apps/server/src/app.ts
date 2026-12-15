@@ -278,7 +278,7 @@ export function createGameServer(opts: ServerOptions) {
           sheet,
           b.faces?.length ? fixedFaces(...b.faces) : Math.random,
         );
-        if (e) await entry.table.append([e]);
+        if (e.length) await entry.table.append(e);
         kickDm(entry);
         return send(res, 202, { ok: true });
       }

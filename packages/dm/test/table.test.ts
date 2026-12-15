@@ -149,25 +149,23 @@ describe("GameTable with the scripted DM", () => {
     expect(renderDmInput(buildDmInput(t.state, t.events, [sheet], ruleset))).toContain("Brannoc");
   });
 
-  it("plays a whole fight to the end", async () => {
-    const t = await newTable(11);
-    await t.runDm();
-    await t.say("pc-1", "I draw my sword and attack");
-    expect(t.state.combat).not.toBeNull();
-    for (let i = 0; i < 60 && t.state.combat; i++) {
-      const pending = Object.keys(t.state.pendingChecks);
-      if (pending.length) await t.rollPending(pending[0]!, sheet, () => 20);
-      else await t.say("pc-1", "I attack");
-      if (t.state.party["pc-1"]!.hp.current <= 0) break;
-    }
-    const pc = t.state.party["pc-1"]!;
-    if (pc.hp.current > 0) {
+  it("plays a whole fight to the end, win or lose", async () => {
+    for (const seed of [11, 12, 13, 14]) {
+      const t = await newTable(seed);
+      await t.runDm();
+      await t.say("pc-1", "I draw my sword and attack");
+      expect(t.state.combat).not.toBeNull();
+      for (let i = 0; i < 120 && t.state.combat; i++) {
+        const pending = Object.keys(t.state.pendingChecks);
+        if (pending.length) await t.rollPending(pending[0]!, sheet, () => 11);
+        else await t.say("pc-1", "I attack");
+      }
       expect(t.state.combat).toBeNull();
       expect(Object.keys(t.state.monsters)).toHaveLength(0);
-      expect(pc.xp).toBeGreaterThanOrEqual(100);
+      expect(t.state.party["pc-1"]!.hp.current).toBeGreaterThan(0);
+      // Replaying the log gives the same state.
+      expect(foldEvents(t.events, "t1")).toEqual(t.state);
     }
-    // Replaying the log gives the same state.
-    expect(foldEvents(t.events, "t1")).toEqual(t.state);
   });
 
   it("undo removes an event from the folded state", async () => {

@@ -484,3 +484,162 @@ body.reduce-motion::after {
     animation: none;
   }
 }
+
+/* ---------- The table ---------- */
+.hand {
+  font-family: "Homemade Apple", var(--font-flavour);
+  font-size: 0.95em;
+  line-height: 1.9;
+  color: #1d2a4a;
+}
+.hand-input::placeholder {
+  font-family: var(--font-flavour);
+}
+.table-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 1.4rem;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .table-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table-side {
+    position: static;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    gap: 0.8rem;
+  }
+}
+.table-side {
+  display: grid;
+  gap: 1rem;
+  position: sticky;
+  top: 1rem;
+}
+.side-card {
+  padding: 1rem;
+  border: 1px solid rgba(201, 154, 59, 0.25);
+}
+.side-title {
+  font-size: 1rem;
+  margin: 0 0 0.6rem;
+}
+.side-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px;
+  border-radius: 6px;
+  margin-bottom: 4px;
+  transition: background 0.3s;
+}
+.side-row.active {
+  background: rgba(240, 207, 122, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(240, 207, 122, 0.4);
+}
+.foe-mark {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5a1a12, #1a0705);
+  color: var(--parchment-200);
+  border: 1px solid var(--gold-700);
+}
+.story .story-feed {
+  display: grid;
+  gap: 0.9rem;
+  max-height: min(62vh, 760px);
+  overflow-y: auto;
+  padding-right: 0.4rem;
+  scrollbar-width: thin;
+}
+.story-narration .flavour {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.story-narration .speaker {
+  color: var(--blood);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+}
+.story-player {
+  padding-left: 1.2rem;
+  border-left: 2px solid rgba(29, 42, 74, 0.25);
+}
+.story-player .who {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ink-faded);
+}
+.story-roll {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(43, 26, 16, 0.06);
+}
+.table-main {
+  min-width: 0;
+}
+.story-system {
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+.thinking .quill {
+  display: inline-block;
+  animation: quill 1.2s ease-in-out infinite;
+}
+@keyframes quill {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(-8deg);
+  }
+  50% {
+    transform: translate(6px, -2px) rotate(6deg);
+  }
+}
+.roll-call {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.8rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 8px;
+  color: var(--parchment-50);
+  background: linear-gradient(160deg, #3b1510, #1a0806);
+  border: 1px solid var(--gold-500);
+  box-shadow:
+    0 0 0 3px rgba(240, 207, 122, 0.15),
+    var(--shadow-deep);
+}
+.composer .ink-select,
+.composer .ink-input {
+  color: var(--parchment-50);
+}
+.composer .ink-select option {
+  color: var(--ink);
+}
+.composer {
+  margin-top: 0.8rem;
+  padding: 0.8rem;
+  border: 1px solid rgba(201, 154, 59, 0.25);
+}
+.composer form {
+  flex-wrap: wrap;
+}
+.composer .ink-input {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.roll-call {
+  flex-wrap: wrap;
+}

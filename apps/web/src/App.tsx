@@ -8,6 +8,8 @@ import { Home } from "./screens/Home";
 import { Creator } from "./screens/Creator";
 import { Sheet } from "./screens/Sheet";
 import { Library } from "./screens/Library";
+import { Tables } from "./screens/Tables";
+import { Table } from "./screens/Table";
 import { Crest } from "./brand/Logo";
 
 export function App() {
@@ -19,7 +21,8 @@ export function App() {
     document.body.classList.toggle("reduce-motion", settings.reducedMotion);
   }, [settings]);
 
-  const key = route.name === "sheet" ? `sheet-${route.id}` : route.name;
+  const key =
+    route.name === "sheet" || route.name === "table" ? `${route.name}-${route.id}` : route.name;
 
   return (
     <DiceProvider>
@@ -43,6 +46,12 @@ export function App() {
               Forge
             </a>
             <a
+              href={href({ name: "tables" })}
+              aria-current={route.name === "tables" || route.name === "table" ? "page" : undefined}
+            >
+              Play
+            </a>
+            <a
               href={href({ name: "library" })}
               aria-current={route.name === "library" ? "page" : undefined}
             >
@@ -63,6 +72,8 @@ export function App() {
               {route.name === "create" && <Creator />}
               {route.name === "sheet" && <Sheet id={route.id} />}
               {route.name === "library" && <Library />}
+              {route.name === "tables" && <Tables />}
+              {route.name === "table" && <Table id={route.id} />}
             </motion.div>
           </AnimatePresence>
         </main>
@@ -77,7 +88,8 @@ export function App() {
           Includes material from the SRD 5.1 by Wizards of the Coast LLC, under CC-BY-4.0. See the
           Library for full credits.
         </footer>
-        <DiceTray />
+        {/* At the table, rolls live in the story itself. */}
+        {route.name !== "table" && <DiceTray />}
       </div>
     </DiceProvider>
   );

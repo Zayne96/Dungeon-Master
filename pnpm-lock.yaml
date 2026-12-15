@@ -57,6 +57,9 @@ importers:
       '@dnd/content':
         specifier: workspace:*
         version: link:../../packages/content
+      '@dnd/dm':
+        specifier: workspace:*
+        version: link:../../packages/dm
       '@dnd/rules-engine':
         specifier: workspace:*
         version: link:../../packages/rules-engine
@@ -64,6 +67,9 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/eb-garamond':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/homemade-apple':
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/im-fell-english':
@@ -333,6 +339,9 @@ packages:
 
   '@fontsource/eb-garamond@5.3.1':
     resolution: {integrity: sha512-rKimc2/mIGE1pYiEr9AlORAUh53rpw1xFcbE98BDNnFo8b8J6mofOwxO+fdtTxmCQEX2Kj6JI5vRCMAhLZjdog==}
+
+  '@fontsource/homemade-apple@5.3.1':
+    resolution: {integrity: sha512-NHXtdk0ZpBxMSf+SGlrj9lyVvW25LlWV2IcDKpBLMieG0WSejdzsLBlpjasM4jcRwvp8MPJXEgWUFaylNDYPdg==}
 
   '@fontsource/im-fell-english@5.3.1':
     resolution: {integrity: sha512-LkvGX4SjHjJlXCxLIybXiU+nAL1fL4WFOSKxJ5OAYQ9AP+QNHYGjSAEXebvCxDf0LXR4+eHtbnWlUqUPKzpFHw==}
@@ -958,6 +967,8 @@ snapshots:
   '@fontsource/cormorant-sc@5.3.1': {}
 
   '@fontsource/eb-garamond@5.3.1': {}
+
+  '@fontsource/homemade-apple@5.3.1': {}
 
   '@fontsource/im-fell-english@5.3.1': {}
 

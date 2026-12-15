@@ -2,10 +2,12 @@ import { useRef, useState } from "react";
 import { parsePack, type PackIssue } from "@dnd/content";
 import { Frame, Divider } from "../components/Frame";
 import { packStore, settingsStore, useRuleset } from "../state/stores";
+import { browserNarrator, useVoices } from "../state/voice";
 
 export function Library() {
   const packs = packStore.use();
   const settings = settingsStore.use();
+  const voices = useVoices();
   const { packs: active, issues, ruleset } = useRuleset();
   const [importIssues, setImportIssues] = useState<PackIssue[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -192,6 +194,67 @@ export function Library() {
 
       <Frame>
         <h2 className="display" style={{ color: "var(--ink)" }}>
+          Voice and table
+        </h2>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.narrate}
+            onChange={(e) => settingsStore.set({ ...settings, narrate: e.target.checked })}
+          />
+          Read the Dungeon Master&apos;s words aloud
+        </label>
+        {voices.length > 0 && (
+          <div className="field" style={{ marginTop: "0.6rem" }}>
+            <label htmlFor="voice">Narrator voice</label>
+            <select
+              id="voice"
+              className="ink-select"
+              value={settings.voice}
+              onChange={(e) => settingsStore.set({ ...settings, voice: e.target.value })}
+            >
+              <option value="">Best available</option>
+              {voices.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name} ({v.lang})
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn small ghost on-parchment"
+              style={{ marginTop: 6, justifySelf: "start" }}
+              onClick={() =>
+                browserNarrator.speak(
+                  "The torch gutters. Somewhere below, the water begins to sing.",
+                  {
+                    mood: "eerie",
+                    voice: settings.voice,
+                  },
+                )
+              }
+            >
+              Hear a sample
+            </button>
+          </div>
+        )}
+        <div className="field" style={{ marginTop: "0.6rem" }}>
+          <label htmlFor="server">Game server address</label>
+          <input
+            id="server"
+            className="ink-input"
+            placeholder="http://192.168.1.20:8787"
+            value={settings.serverUrl}
+            onChange={(e) => settingsStore.set({ ...settings, serverUrl: e.target.value.trim() })}
+          />
+          <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+            Leave empty when the server hosts this page. The server runs the AI Dungeon Master and
+            lets the TV and every phone share one table.
+          </p>
+        </div>
+      </Frame>
+
+      <Frame>
+        <h2 className="display" style={{ color: "var(--ink)" }}>
           Credits & Licences
         </h2>
         {active
@@ -204,7 +267,8 @@ export function Library() {
           ))}
         <p style={{ fontSize: "0.85rem" }}>
           Interface art, tokens, sigils and dice are drawn for this project. Fonts: Cormorant SC, EB
-          Garamond and IM Fell English, under the SIL Open Font License.
+          Garamond and IM Fell English, under the SIL Open Font License; Homemade Apple, under the
+          Apache License 2.0.
         </p>
       </Frame>
     </div>

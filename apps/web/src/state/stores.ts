@@ -8,6 +8,12 @@ export const packStore = createPersistedStore<ContentPack[]>("dd.packs.v1", []);
 export const settingsStore = createPersistedStore("dd.settings.v1", {
   reducedMotion: false,
   textScale: 1,
+  /** Game server origin, e.g. http://192.168.1.20:8787. Empty: use this page's origin if it is one. */
+  serverUrl: "",
+  /** Read the Dungeon Master's narration aloud. */
+  narrate: true,
+  /** Preferred speech-synthesis voice name. */
+  voice: "",
 });
 
 export function useRuleset() {

@@ -8,6 +8,7 @@ import "@fontsource/eb-garamond/latin-400-italic.css";
 import "@fontsource/eb-garamond/latin-600.css";
 import "@fontsource/im-fell-english/latin-400.css";
 import "@fontsource/im-fell-english/latin-400-italic.css";
+import "@fontsource/homemade-apple/latin-400.css";
 import "./styles/tome.css";
 import { App } from "./App";
 

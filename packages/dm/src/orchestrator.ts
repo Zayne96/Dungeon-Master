@@ -67,18 +67,34 @@ export function rollForRequest(
   requestId: string,
   sheet: CharacterSheet,
   rng: Rng | FaceSource,
-): NewEvent | null {
+): NewEvent[] {
   const p = state.pendingChecks[requestId];
-  if (!p) return null;
+  if (!p) return [];
   const mode = (p.mode as "normal" | "advantage" | "disadvantage" | undefined) ?? "normal";
   if (p.kind === "roll" && p.dice) {
-    return {
-      type: "roll",
-      actor: p.characterId,
-      label: p.label,
-      answers: requestId,
-      result: { kind: "dice", roll: roll(p.dice, rng) },
-    };
+    return [
+      {
+        type: "roll",
+        actor: p.characterId,
+        label: p.label,
+        answers: requestId,
+        result: { kind: "dice", roll: roll(p.dice, rng) },
+      },
+    ];
+  }
+  if (p.kind === "death") {
+    // Death saves: a plain d20; 10 or more succeeds, a 20 revives, a 1 counts twice.
+    const r = rollD20({ modifier: 0 }, rng);
+    return [
+      {
+        type: "roll",
+        actor: p.characterId,
+        label: p.label,
+        answers: requestId,
+        result: { kind: "d20", roll: r, dc: 10, success: r.natural >= 10 },
+      },
+      { type: "death-save", actor: p.characterId, targetId: p.characterId, natural: r.natural },
+    ];
   }
   let modifier = 0;
   const ability = (p.ability ?? "str") as Ability;
@@ -109,7 +125,7 @@ export function rollForRequest(
     ...(p.dc !== undefined ? { dc: p.dc } : {}),
     ...(success !== undefined ? { success } : {}),
   };
-  return { type: "roll", actor: p.characterId, label: p.label, answers: requestId, result };
+  return [{ type: "roll", actor: p.characterId, label: p.label, answers: requestId, result }];
 }
 
 export interface TableOptions {
@@ -188,8 +204,8 @@ export class GameTable {
 
   async rollPending(requestId: string, sheet: CharacterSheet, rng: Rng | FaceSource = this.rng) {
     const e = rollForRequest(this.state, requestId, sheet, rng);
-    if (!e) return;
-    await this.append([e]);
+    if (!e.length) return;
+    await this.append(e);
     await this.runDm();
   }
 

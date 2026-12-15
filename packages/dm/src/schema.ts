@@ -12,7 +12,7 @@ export const MAP_KIND = z.enum(["dungeon", "cave", "town", "wilderness", "none"]
 const requestCheck = z.object({
   type: z.literal("request_check"),
   characterId: z.string(),
-  kind: z.enum(["check", "save", "attack"]),
+  kind: z.enum(["check", "save", "attack", "death"]),
   ability: ABILITY,
   /** A skill id like "perception", or "" for a plain ability check. */
   skill: z.string(),

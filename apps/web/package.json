@@ -13,9 +13,11 @@
   },
   "dependencies": {
     "@dnd/content": "workspace:*",
+    "@dnd/dm": "workspace:*",
     "@dnd/rules-engine": "workspace:*",
     "@fontsource/cormorant-sc": "^5.3.1",
     "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/homemade-apple": "^5.3.1",
     "@fontsource/im-fell-english": "^5.3.1",
     "motion": "^12.43.0",
     "react": "^19.3.1",

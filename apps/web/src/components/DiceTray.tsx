@@ -4,7 +4,7 @@ import { formatModifier, type RollEvent, type RollMode } from "@dnd/rules-engine
 import { useDice } from "../state/dice";
 import { Die } from "./Die";
 
-function RollFaces({ e, size = 52 }: { e: RollEvent; size?: number }) {
+export function RollFaces({ e, size = 52 }: { e: RollEvent; size?: number }) {
   if (e.result.kind === "d20") {
     const r = e.result.roll;
     return (

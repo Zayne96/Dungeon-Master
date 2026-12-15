@@ -11,7 +11,12 @@ export function createPersistedStore<T>(key: string, initial: T) {
   function load(): T {
     try {
       const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : initial;
+      if (!raw) return initial;
+      const parsed = JSON.parse(raw) as T;
+      // New settings keys get their defaults when an older save is loaded.
+      return isPlainObject(initial) && isPlainObject(parsed)
+        ? ({ ...initial, ...parsed } as T)
+        : parsed;
     } catch {
       return initial;
     }
@@ -41,4 +46,8 @@ export function createPersistedStore<T>(key: string, initial: T) {
   }
 
   return { get: () => value, set, subscribe, use };
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }

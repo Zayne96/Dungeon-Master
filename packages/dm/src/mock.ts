@@ -140,6 +140,19 @@ export class MockDm implements DmProvider {
       }
       const ok = r.result.success;
       const label = r.label.toLowerCase();
+      if (label.startsWith("death saving throw")) {
+        const nat = r.result.roll.natural;
+        return turn(
+          nat === 20
+            ? `${who} gasps awake, clinging to life by a thread!`
+            : ok
+              ? `${who}'s breathing steadies, just a little.`
+              : `${who} slips further into the dark.`,
+          [{ type: "next_turn" }],
+          [],
+          "sombre",
+        );
+      }
       if (label.includes("attack")) {
         const atk = hero?.attacks[0];
         if (ok && atk) {
@@ -190,8 +203,47 @@ export class MockDm implements DmProvider {
       );
     }
 
-    // 3. Combat: monsters act on their turn.
+    // 3. Combat: a fallen party wakes later; downed heroes make death saves; monsters act.
     const current = currentTurn(s);
+    const heroesUp = Object.values(s.party).filter((p) => p.hp.current > 0);
+    if (s.combat && Object.keys(s.party).length && !heroesUp.length) {
+      return turn(
+        `Darkness takes you all. When you wake, you are lying on the mill's floor, soaked and aching, your purses lighter. The miller kneels beside you with a lantern. "I pulled you out," she says. "The water spat you back. It doesn't want you yet."`,
+        [
+          ...Object.keys(s.monsters).map(
+            (id) => ({ type: "remove_monster", instanceId: id }) as DmAction,
+          ),
+          { type: "end_combat" },
+          ...Object.keys(s.party).map(
+            (id) => ({ type: "heal", targetId: id, amount: 1, source: "the miller" }) as DmAction,
+          ),
+          { type: "journal", text: "The party fell in the drowned shrine and woke in the mill." },
+        ],
+        ["Rest and try again", "Question the miller"],
+        "sombre",
+      );
+    }
+    if (s.combat && current?.kind === "pc" && current.hp.current <= 0) {
+      if (current.hp.dead || current.hp.stable)
+        return turn(`${current.name} lies still.`, [{ type: "next_turn" }], [], "sombre");
+      return turn(
+        `${current.name} lies in the cold water, fighting for breath.`,
+        [
+          {
+            type: "request_check",
+            characterId: current.id,
+            kind: "death",
+            ability: "con",
+            skill: "",
+            dc: 10,
+            label: "Death saving throw",
+            mode: "normal",
+          },
+        ],
+        [],
+        "sombre",
+      );
+    }
     if (s.combat && current?.kind === "monster") {
       const target = Object.values(s.party).find((p) => p.hp.current > 0);
       if (!target)

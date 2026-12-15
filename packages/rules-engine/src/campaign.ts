@@ -67,7 +67,7 @@ export interface CampaignState {
       mode?: string;
       ability?: string;
       skill?: string;
-      kind?: "check" | "save" | "attack" | "roll";
+      kind?: "check" | "save" | "attack" | "roll" | "death";
       dice?: string;
     }
   >;

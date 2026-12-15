@@ -44,7 +44,14 @@ export type CampaignEventBody =
       passivePerception?: number;
     }
   | { type: "party.left"; characterId: string }
-  | { type: "narration"; speaker: string; text: string; mood?: string }
+  | {
+      type: "narration";
+      speaker: string;
+      text: string;
+      mood?: string;
+      /** Short hints for what the players might do next. */
+      suggestions?: string[];
+    }
   | { type: "player.said"; characterId: string; text: string; via: "voice" | "text" }
   | {
       type: "scene.set";
@@ -58,8 +65,8 @@ export type CampaignEventBody =
       requestId: string;
       characterId: string;
       label: string;
-      /** check, save, attack (d20 tests) or roll (free dice such as damage). */
-      kind?: "check" | "save" | "attack" | "roll";
+      /** check, save, attack, death (d20 tests) or roll (free dice such as damage). */
+      kind?: "check" | "save" | "attack" | "roll" | "death";
       ability?: string;
       skill?: string;
       dc?: number;

@@ -54,6 +54,7 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
       speaker: turn.speaker || "Narrator",
       text: turn.narration.trim(),
       mood: turn.mood,
+      ...(turn.suggestions.length ? { suggestions: turn.suggestions.slice(0, 3) } : {}),
     });
 
   for (const a of turn.actions) {

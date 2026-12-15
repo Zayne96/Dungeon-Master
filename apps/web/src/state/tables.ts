@@ -1,0 +1,386 @@
+/**
+ * Game tables in the browser. A table is either local (this device plays the
+ * scripted DM, fully offline) or remote (a game server holds the log and runs
+ * the AI Dungeon Master; this device sends actions and listens for events).
+ * Both expose the same small client interface to the UI.
+ */
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  applyCampaignEvent,
+  deriveSheet,
+  emptyCampaign,
+  type CampaignState,
+  type Character,
+  type FaceSource,
+  type GameEvent,
+  type Ruleset,
+} from "@dnd/rules-engine";
+import { GameTable, MockDm, foldEvents, rollForRequest, type EventStore } from "@dnd/dm";
+import { createPersistedStore } from "./persist";
+import { characterStore, newId, settingsStore } from "./stores";
+
+export interface TableMeta {
+  id: string;
+  name: string;
+  createdAt: string;
+  mode: "local" | "remote";
+  heroIds: string[];
+  /** Remote tables: server origin and room code. */
+  server?: string;
+  remoteId?: string;
+  code?: string;
+}
+
+export const tableStore = createPersistedStore<TableMeta[]>("dd.tables.v1", []);
+
+export interface TableSnapshot {
+  events: GameEvent[];
+  state: CampaignState;
+  thinking: boolean;
+  error: string | null;
+  connected: boolean;
+}
+
+export interface TableClient {
+  snapshot(): TableSnapshot;
+  subscribe(fn: () => void): () => void;
+  say(characterId: string, text: string, via: "voice" | "text"): Promise<void>;
+  roll(requestId: string): Promise<void>;
+  undo(eventId: string): Promise<void>;
+  close(): void;
+}
+
+/** Records every face a roll uses, so the server can replay the same dice. */
+function recordingFaces(): { source: FaceSource; faces: number[] } {
+  const faces: number[] = [];
+  const source: FaceSource = (sides) => {
+    const f = Math.floor(Math.random() * sides) + 1;
+    faces.push(f);
+    return f;
+  };
+  return { source, faces };
+}
+
+class LocalStore implements EventStore {
+  constructor(private key: string) {}
+  load(): GameEvent[] {
+    try {
+      return JSON.parse(localStorage.getItem(this.key) ?? "[]") as GameEvent[];
+    } catch {
+      return [];
+    }
+  }
+  append(events: GameEvent[]) {
+    const all = [...this.load(), ...events];
+    try {
+      localStorage.setItem(this.key, JSON.stringify(all));
+    } catch {
+      /* storage full: the session keeps going in memory */
+    }
+  }
+}
+
+const eventsKey = (id: string) => `dd.table.${id}.events`;
+
+abstract class BaseClient implements TableClient {
+  protected snap: TableSnapshot = {
+    events: [],
+    state: emptyCampaign(),
+    thinking: false,
+    error: null,
+    connected: true,
+  };
+  private listeners = new Set<() => void>();
+  snapshot() {
+    return this.snap;
+  }
+  subscribe(fn: () => void) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  protected set(patch: Partial<TableSnapshot>) {
+    this.snap = { ...this.snap, ...patch };
+    this.listeners.forEach((l) => l());
+  }
+  abstract say(characterId: string, text: string, via: "voice" | "text"): Promise<void>;
+  abstract roll(requestId: string): Promise<void>;
+  abstract undo(eventId: string): Promise<void>;
+  close() {}
+}
+
+function heroesFor(meta: TableMeta): Character[] {
+  const all = characterStore.get();
+  return meta.heroIds.flatMap((id) => all.filter((c) => c.id === id));
+}
+
+export class LocalClient extends BaseClient {
+  private table: GameTable;
+  constructor(
+    private meta: TableMeta,
+    private rules: Ruleset,
+  ) {
+    super();
+    this.table = new GameTable({
+      id: meta.id,
+      rules,
+      provider: new MockDm(),
+      store: new LocalStore(eventsKey(meta.id)),
+      sheets: () => heroesFor(meta).map((h) => deriveSheet(h, rules)),
+    });
+    this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));
+    void this.table.load().then(() => {
+      this.set({ events: this.table.events, state: this.table.state });
+      return this.dm();
+    });
+  }
+  private async dm() {
+    this.set({ thinking: true });
+    // A short beat so narration lands like a reply, not a reflex.
+    await new Promise((r) => setTimeout(r, 700));
+    try {
+      await this.table.runDm();
+    } catch (e) {
+      this.set({ error: (e as Error).message });
+    }
+    this.set({ thinking: false });
+  }
+  async say(characterId: string, text: string, via: "voice" | "text") {
+    await this.table.append([{ type: "player.said", actor: characterId, characterId, text, via }]);
+    await this.dm();
+  }
+  async roll(requestId: string) {
+    const p = this.table.state.pendingChecks[requestId];
+    const hero = heroesFor(this.meta).find((h) => h.id === p?.characterId);
+    if (!p || !hero) return;
+    const e = rollForRequest(
+      this.table.state,
+      requestId,
+      deriveSheet(hero, this.rules),
+      recordingFaces().source,
+    );
+    if (e.length) await this.table.append(e);
+    await this.dm();
+  }
+  async undo(eventId: string) {
+    await this.table.undo(eventId);
+  }
+}
+
+export class RemoteClient extends BaseClient {
+  private ws: WebSocket | null = null;
+  private closed = false;
+  private retry = 0;
+  constructor(
+    private meta: TableMeta,
+    private rules: Ruleset,
+  ) {
+    super();
+    this.connect();
+  }
+  private get base() {
+    return `${this.meta.server}/api/campaigns/${this.meta.remoteId}`;
+  }
+  private connect() {
+    const url = `${this.meta.server!.replace(/^http/, "ws")}/ws?campaign=${this.meta.remoteId}`;
+    const ws = new WebSocket(url);
+    this.ws = ws;
+    ws.onopen = () => {
+      this.retry = 0;
+      this.set({ connected: true, error: null });
+    };
+    ws.onmessage = (m) => {
+      const msg = JSON.parse(String(m.data)) as
+        | { type: "snapshot"; events: GameEvent[]; busy: boolean }
+        | { type: "events"; events: GameEvent[] }
+        | { type: "dm"; thinking: boolean }
+        | { type: "error"; message: string };
+      if (msg.type === "snapshot")
+        this.set({
+          events: msg.events,
+          state: foldEvents(msg.events, this.meta.id),
+          thinking: msg.busy,
+        });
+      else if (msg.type === "events") {
+        const events = [...this.snap.events, ...msg.events];
+        const state = msg.events.some((e) => e.type === "event.undone")
+          ? foldEvents(events, this.meta.id)
+          : msg.events.reduce(applyCampaignEvent, this.snap.state);
+        this.set({ events, state });
+      } else if (msg.type === "dm") this.set({ thinking: msg.thinking });
+      else if (msg.type === "error") this.set({ error: msg.message });
+    };
+    ws.onclose = () => {
+      if (this.closed) return;
+      this.set({ connected: false });
+      const wait = Math.min(15000, 500 * 2 ** this.retry++);
+      setTimeout(() => !this.closed && this.connect(), wait);
+    };
+  }
+  private async post(path: string, body: unknown) {
+    const res = await fetch(`${this.base}/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      this.set({ error: err.error ?? `Server said ${res.status}` });
+    }
+  }
+  async say(characterId: string, text: string, via: "voice" | "text") {
+    await this.post("say", { characterId, text, via });
+  }
+  async roll(requestId: string) {
+    const p = this.snap.state.pendingChecks[requestId];
+    const hero = heroesFor(this.meta).find((h) => h.id === p?.characterId);
+    if (!p) return;
+    // Roll here, where the player can see the dice; the server replays the same faces.
+    const rec = recordingFaces();
+    if (hero) rollForRequest(this.snap.state, requestId, deriveSheet(hero, this.rules), rec.source);
+    await this.post("roll", { requestId, ...(rec.faces.length ? { faces: rec.faces } : {}) });
+  }
+  async undo(eventId: string) {
+    await this.post("undo", { eventId });
+  }
+  override close() {
+    this.closed = true;
+    this.ws?.close();
+  }
+}
+
+export function useTableClient(meta: TableMeta | undefined, rules: Ruleset): TableClient | null {
+  const client = useMemo(
+    () =>
+      meta
+        ? meta.mode === "remote"
+          ? new RemoteClient(meta, rules)
+          : new LocalClient(meta, rules)
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [meta?.id, rules],
+  );
+  useEffect(() => () => client?.close(), [client]);
+  return client;
+}
+
+const EMPTY: TableSnapshot = {
+  events: [],
+  state: emptyCampaign(),
+  thinking: false,
+  error: null,
+  connected: false,
+};
+
+export function useSnapshot(client: TableClient | null): TableSnapshot {
+  return useSyncExternalStore(
+    (fn) => client?.subscribe(fn) ?? (() => {}),
+    () => client?.snapshot() ?? EMPTY,
+    () => EMPTY,
+  );
+}
+
+/** The server this page can reach: the configured one, or the page's own origin when the server hosts the app. */
+export function useGameServer(): { url: string | null; dm: string | null } {
+  const { serverUrl } = settingsStore.use();
+  const [found, setFound] = useState<{ url: string | null; dm: string | null }>({
+    url: null,
+    dm: null,
+  });
+  useEffect(() => {
+    const candidates = [
+      serverUrl,
+      location.protocol.startsWith("http") ? location.origin : null,
+    ].filter((x): x is string => Boolean(x));
+    let live = true;
+    (async () => {
+      for (const c of candidates) {
+        try {
+          const res = await fetch(`${c.replace(/\/$/, "")}/api/health`, {
+            signal: AbortSignal.timeout(2500),
+          });
+          if (res.ok) {
+            const j = (await res.json()) as { dm: string };
+            if (live) setFound({ url: c.replace(/\/$/, ""), dm: j.dm });
+            return;
+          }
+        } catch {
+          /* not reachable: try the next */
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [serverUrl]);
+  return found;
+}
+
+export async function createTable(opts: {
+  name: string;
+  premise: string;
+  heroes: Character[];
+  server: string | null;
+  packs: unknown[];
+  rules: Ruleset;
+}): Promise<TableMeta> {
+  const base = {
+    name: opts.name,
+    createdAt: new Date().toISOString(),
+    heroIds: opts.heroes.map((h) => h.id),
+  };
+  let meta: TableMeta;
+  if (opts.server) {
+    const res = await fetch(`${opts.server}/api/campaigns`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: opts.name,
+        premise: opts.premise,
+        heroes: opts.heroes,
+        packs: opts.packs,
+      }),
+    });
+    if (!res.ok)
+      throw new Error(
+        ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Server error",
+      );
+    const { id, code } = (await res.json()) as { id: string; code: string };
+    meta = { ...base, id: newId("table"), mode: "remote", server: opts.server, remoteId: id, code };
+  } else {
+    meta = { ...base, id: newId("table"), mode: "local" };
+    const store = new LocalStore(eventsKey(meta.id));
+    const stamp = (e: object, i: number) =>
+      ({ ...e, id: `${meta.id}-boot-${i}`, at: base.createdAt }) as GameEvent;
+    store.append(
+      [
+        {
+          type: "campaign.created",
+          actor: "system",
+          name: opts.name,
+          seed: Math.floor(Math.random() * 2 ** 31),
+          premise: opts.premise,
+        },
+        ...opts.heroes.map((h) => {
+          const sheet = deriveSheet(h, opts.rules);
+          return {
+            type: "party.joined",
+            actor: "system",
+            characterId: h.id,
+            name: h.name,
+            maxHp: sheet.maxHp,
+            ac: sheet.armorClass.value,
+            level: h.level,
+            passivePerception: sheet.passivePerception,
+          };
+        }),
+      ].map(stamp),
+    );
+  }
+  tableStore.set((all) => [meta, ...all]);
+  return meta;
+}
+
+export function deleteTable(id: string) {
+  tableStore.set((all) => all.filter((t) => t.id !== id));
+  localStorage.removeItem(eventsKey(id));
+}
