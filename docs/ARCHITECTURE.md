@@ -3,54 +3,47 @@
 ## Overview
 
 ```
-                ┌──────────────────────────── apps ────────────────────────────┐
-                │  apps/web (React, Vite, PWA)       apps/server (M2+, Node)    │
-                │   ├─ TV board view (M3)             ├─ authoritative game     │
-                │   ├─ phone controller (M4)          │  state + event log      │
-                │   └─ creator / sheet / library      ├─ WebSocket sync (M4)    │
-                │                                     ├─ AI DM orchestrator (M2)│
-                │                                     └─ push notifications (M4)│
-                └───────────────┬─────────────────────────────┬─────────────────┘
-                                │ uses                        │ uses
-                ┌───────────────▼─────────────┐   ┌───────────▼────────────────┐
-                │ packages/rules-engine       │◄──│ packages/content           │
-                │ pure TS, no deps, no text   │   │ zod pack schema, SRD pack, │
-                │ dice, checks, HP, sheets,   │   │ originals, pack merging    │
-                │ event log                   │   └────────────────────────────┘
-                └─────────────────────────────┘
+ apps/web (React, Vite, PWA)                     apps/server (Node, ws)
+  ├─ creator / sheet / library                    ├─ campaigns: meta.json + JSONL event log
+  ├─ table (phone or laptop)  ── REST actions ──► ├─ GameTable per campaign (from @dnd/dm)
+  ├─ TV board                 ◄── WebSocket ───── ├─ AI DM: Claude or scripted
+  ├─ join by QR / room code                       ├─ Web Push turn reminders
+  └─ service worker (push, offline)               └─ TTS proxy + cache, serves the built app
+              │                                                 │
+              └───────────── both use ─────────────────────────┘
+   packages/dm        DM turn schema, validation, orchestrator, waitingOn, providers
+   packages/mapgen    seeded maps, line of sight, pathfinding
+   packages/rules-engine  pure 5e rules, campaign reducer (state = fold(events))
+   packages/content   zod pack schema, SRD 5.1 + original packs
 ```
 
-Planned packages: `packages/ui` (shared tome components once a second app needs them), `packages/providers` (LLM / TTS / STT interfaces and adapters).
+## Principles
 
-## Rules engine (`packages/rules-engine`)
+- **Events are the truth.** Every change at a table is a `GameEvent`. State is `foldCampaign(events)`; undo is an `event.undone` event. The same reducer runs on the server, on phones, and offline.
+- **Pure, deterministic rules.** Every roll takes an `Rng` or a `FaceSource`. Phones roll visible dice and send the faces; the server replays them through the engine.
+- **The DM proposes, the engine decides.** `dmTurnSchema` (zod) defines narration, mood, suggestions and typed actions. `applyDmTurn` validates each action and rolls with the engine; anything invalid is rejected with a reason.
+- **No game text in the engine.** Content lives in packs; the engine defines shapes only.
 
-- **Pure and deterministic.** Every random function takes an `Rng` (`() => number`) or a `FaceSource` (`(sides) => face`). `seededRng(seed)` lets the server replay a campaign exactly; `fixedFaces(...)` lets tests and DMs force results.
-- **Dice notation:** `2d6+3`, `4d6kh3`, `2d20kl1`, `4d6dl1`, `d%`, multiple terms. Results keep every die (and which were dropped) so the UI can animate all of them.
-- **d20 tests:** `rollD20`, `check`, `attackRoll` (nat 20/1 rules, expanded crit range), `contest`, `resolveRollMode` (advantage and disadvantage cancel).
-- **Hit points:** damage with resistance, vulnerability and immunity, temp HP, massive damage, death saves, healing.
-- **Characters:** `Character` is the persisted, player-chosen data. `deriveSheet(character, ruleset)` computes everything else (scores with racial bonuses, saves, skills, AC including unarmored defense, attacks with finesse, HP with per-level bonuses, spellcasting DC). `validateCharacter` checks choices are legal.
-- **Content model** (`model.ts`): the engine defines what a Race, ClassDef, Background and Item look like, but ships no instances.
-- **Events** (`events.ts`): `EventLog` with typed `GameEvent`s. M1 logs rolls; later milestones add movement, damage, narration, etc. State = fold(events).
+## The DM loop (`packages/dm`)
 
-## Content (`packages/content`)
+- `GameTable` holds the log, appends events, and runs the DM when `dmShouldAct` says so (no scene yet, a player spoke, a roll answered a request, or it is a monster's turn), chaining up to six DM turns.
+- `buildDmInput` / `renderDmInput` give the model a compact brief: scene, party sheets, combat, pending rolls, quests, recent events, bestiary.
+- Providers: `ClaudeDm` (structured outputs, prompt caching, refusal fallback) and `MockDm` (a scripted adventure for offline play and tests).
+- `waitingOn(state)` says whose move it is: a roll, a hero's combat turn, anyone, or the DM.
 
-- `schema.ts`: zod schemas for packs. Compile-time assertions guarantee schema output matches the engine types.
-- `registry.ts`: `parsePack` (validate untrusted JSON with readable errors), `buildRuleset` (merge packs in order; later packs override by id and the override is reported).
-- `packs/`: SRD 5.1 (CC-BY-4.0, with attribution) and D&D Digital Originals.
-- See [CONTENT_PACKS.md](CONTENT_PACKS.md) for the format.
+## Server (`apps/server`)
+
+- `node:http` routes under `/api`, a WebSocket per campaign at `/ws?campaign=`, static files for the built app.
+- Room codes are four letters. `/api/join/:code` resolves a code; `/api/campaigns/:id/heroes` seats a hero.
+- After each DM run, `nudge` sends Web Push to subscribers whose heroes the table now waits on (not the player who just acted). Dead subscriptions are pruned.
+- `/api/tts` turns narration into audio with the configured `TtsProvider`, cached on disk.
 
 ## Web app (`apps/web`)
 
-- React 19 + Vite. `motion` for animation, self-hosted fonts via `@fontsource` (works offline).
-- Hash router (`#/`, `#/create`, `#/sheet/:id`, `#/library`) to avoid server config while static.
-- State: small persisted stores over `localStorage` (`state/persist.ts`). M4 swaps these for the server without changing the hooks.
-- Theme: `styles/tome.css` holds every colour, font and texture token on `:root`. All textures are CSS gradients and inline SVG noise, so there are no image assets to license.
-- Dice: `DiceProvider` wraps an `EventLog` and the engine's roll functions; `DiceTray` shows the latest roll with animated dice plus a log.
-
-## Planned server design (M2 to M4)
-
-- Node + TypeScript, WebSockets for live sync, HTTP for auth and assets. Postgres for campaigns and event logs (SQLite in dev).
-- **Authoritative:** clients send intents ("attack goblin with rapier"); the server validates with the engine, appends events and broadcasts.
-- **AI DM loop:** the LLM gets a compact structured state (scene, party, initiative, recent events) and replies with narration plus proposed tool calls (`requestCheck`, `applyDamage`, `moveToken`, `spawnMonster`). The engine validates every call. Provider-agnostic interface; Claude is the default.
-- **Rooms:** a campaign has one board client (TV) and many controller clients (phones), joined by a short code or QR.
-- **Notifications:** Web Push for async turns.
+- Hash routes: `#/`, `#/create`, `#/sheet/:id`, `#/library`, `#/tables`, `#/table/:id`, `#/join/:code`, `#/tv/:id-or-code`. Screens are lazy-loaded.
+- `state/tables.ts`: `LocalClient` (the scripted DM in the browser, log in localStorage) and `RemoteClient` (WebSocket + REST) behind one `TableClient` interface.
+- `Board` draws maps on canvas with soft fog; in `fit` mode (TV) the camera frames what the party has explored.
+- `dice3d.ts` simulates dice with cannon-es, then relabels faces so the top face shows the engine's result.
+- `state/voice.ts`: speech input, and one narration queue (server voice, else browser voices) that publishes captions.
+- `state/ambience.ts`: Web Audio soundscapes per scene.
+- `public/sw.js`: push notifications, notification taps, offline caching.

@@ -34,6 +34,7 @@ import {
   suggestedSlots,
   type Draft,
   type Method,
+  initialsOf,
 } from "./creator-logic";
 
 const STEPS = [
@@ -899,16 +900,6 @@ function IdentityStep({ draft, update }: { draft: Draft; update: (p: Partial<Dra
       </div>
     </div>
   );
-}
-
-export function initialsOf(name: string) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0]!.toUpperCase())
-    .slice(0, 2)
-    .join("");
 }
 
 function PreviewPanel({

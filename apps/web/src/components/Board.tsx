@@ -12,8 +12,7 @@ import {
 import type { CampaignState, Character } from "@dnd/rules-engine";
 import { Token } from "./Sigil";
 import { drawBoard, drawLightAndFog } from "./board-draw";
-import { initialsOf } from "../screens/Creator";
-import { defaultToken } from "../screens/creator-logic";
+import { defaultToken, initialsOf } from "../screens/creator-logic";
 
 /** Where everyone stands: saved positions, else the map's entry and lair spots. */
 export function boardPositions(m: GameMap, s: CampaignState): Record<string, Pt> {

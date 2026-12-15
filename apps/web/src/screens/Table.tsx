@@ -28,9 +28,9 @@ import {
 import { isSubscribed, pushSupport, subscribeToTurns, unsubscribeFromTurns } from "../state/push";
 import { QrCode } from "../components/QrCode";
 import { Captions } from "../components/Captions";
+import { useAmbience } from "../state/ambience";
 import { browserNarrator, useSpeechInput } from "../state/voice";
-import { initialsOf } from "./Creator";
-import { defaultToken } from "./creator-logic";
+import { defaultToken, initialsOf } from "./creator-logic";
 
 export function HpBar({ c }: { c: Combatant }) {
   const pct = Math.max(0, Math.min(1, c.hp.current / Math.max(1, c.hp.max)));
@@ -335,6 +335,11 @@ export function Table({ id }: { id: string }) {
   }, [events, settings.narrate, settings.voice, settings.serverVoice, meta?.server]);
   useEffect(() => () => browserNarrator.stop(), []);
 
+  useAmbience(
+    s.scene?.ambience,
+    settings.ambience && meta?.mode === "local",
+    settings.ambienceVolume,
+  );
   const sceneMap = s.scene?.map;
   const map = useMemo(
     () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed) : null),

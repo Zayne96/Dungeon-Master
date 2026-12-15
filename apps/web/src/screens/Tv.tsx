@@ -28,10 +28,10 @@ import {
   type TableMeta,
 } from "../state/tables";
 import { Captions } from "../components/Captions";
+import { useAmbience } from "../state/ambience";
 import { browserNarrator } from "../state/voice";
 import { HpBar } from "./Table";
-import { initialsOf } from "./Creator";
-import { defaultToken } from "./creator-logic";
+import { defaultToken, initialsOf } from "./creator-logic";
 
 /** A saved table on this device, or a room code on the game server. */
 function useTvMeta(key: string): { meta?: TableMeta; error?: string } {
@@ -112,6 +112,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
     return () => clearTimeout(t);
   }, [spotlight]);
 
+  useAmbience(s.scene?.ambience, settings.ambience, settings.ambienceVolume);
   const sceneMap = s.scene?.map;
   const map = useMemo(
     () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed) : null),
@@ -141,6 +142,13 @@ function TvTable({ meta }: { meta: TableMeta }) {
             aria-pressed={settings.narrate}
           >
             {settings.narrate ? "🔊 Narrator on" : "🔈 Narrator off"}
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={() => settingsStore.set((x) => ({ ...x, ambience: !x.ambience }))}
+            aria-pressed={settings.ambience}
+          >
+            {settings.ambience ? "♫ Ambience on" : "♫ Ambience off"}
           </button>
           <button
             className="btn small ghost"

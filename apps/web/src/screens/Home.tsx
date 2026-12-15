@@ -6,8 +6,7 @@ import { Token } from "../components/Sigil";
 import { Wordmark } from "../brand/Logo";
 import { characterStore, useRuleset } from "../state/stores";
 import { href } from "../state/router";
-import { initialsOf } from "./Creator";
-import { defaultToken } from "./creator-logic";
+import { defaultToken, initialsOf } from "./creator-logic";
 
 export function Home() {
   const characters = characterStore.use();

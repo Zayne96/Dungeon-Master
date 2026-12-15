@@ -225,6 +225,27 @@ export function Library() {
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input
             type="checkbox"
+            checked={settings.ambience}
+            onChange={(e) => settingsStore.set({ ...settings, ambience: e.target.checked })}
+          />
+          Play scene ambience (rain, dripping caves, battle drums) on the TV
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          Ambience volume
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={settings.ambienceVolume}
+            onChange={(e) =>
+              settingsStore.set({ ...settings, ambienceVolume: Number(e.target.value) })
+            }
+          />
+        </label>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
             checked={settings.serverVoice}
             onChange={(e) => settingsStore.set({ ...settings, serverVoice: e.target.checked })}
           />

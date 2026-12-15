@@ -2,19 +2,41 @@
 
 A premium digital tabletop where an AI (or a human) runs your Dungeons & Dragons 5e campaigns. A TV shows the shared board, every player's phone is their own character sheet, dice tray and microphone, and the whole table feels like playing inside an illuminated tome.
 
-> **Status: Milestone 1.** Rules engine, content packs, hero creation and an interactive character sheet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Milestones 1 to 6.** Hero creation, an AI Dungeon Master, procedural maps with fog of war, 3D dice, a TV board with phones as controllers, turn reminders, a narrated voice and scene ambience. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Quick start
 
 ```bash
 corepack enable          # once, provides pnpm
 pnpm install
-pnpm dev                 # http://localhost:5173
-pnpm test                # all unit tests
-pnpm typecheck && pnpm build
+pnpm dev                 # just the web app, http://localhost:5173 (offline scripted DM)
+pnpm test && pnpm typecheck
 ```
 
 Node 22+ required.
+
+## Playing at home (TV + phones)
+
+```bash
+cp .env.example .env     # add ANTHROPIC_API_KEY for Claude as the DM (optional)
+pnpm serve               # builds the app and starts the game server on port 8787
+```
+
+1. The server prints its network address, such as `http://192.168.1.20:8787`. Open it on the computer or TV.
+2. Forge a hero, go to **Play**, choose **Game server**, and take your seats.
+3. Press **TV view** on the big screen. Everyone else scans the QR code on the TV, picks or forges a hero, and takes a seat.
+4. Each player acts from their phone by typing or speaking, and rolls their own dice. The TV narrates and shows the board.
+
+**Optional settings** (`.env`, see `.env.example`):
+
+| Variable                                    | What it does                                                                       |
+| ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                         | Claude runs the game (Claude Opus 5.5 by default). Without it, a scripted DM runs. |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | A storyteller voice for narration. Without it, each device uses its own voices.    |
+| `VAPID_*`, `PUSH=off`                       | Turn-reminder keys (made automatically if empty).                                  |
+| `PORT`, `DATA_DIR`                          | Where the server listens and keeps campaigns.                                      |
+
+**Reminders and the microphone on phones need HTTPS.** Browsers only allow notifications and (on most phones) speech input on secure pages. The easiest way at home is [Tailscale Serve](https://tailscale.com/kb/1312/serve): install Tailscale on the computer and the phones, run `tailscale serve 8787`, and open the `https://….ts.net` address it prints. Everything else works over plain `http://` on your network.
 
 ## Repository layout
 
@@ -22,7 +44,10 @@ Node 22+ required.
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `packages/rules-engine`  | Pure TypeScript 5e rules: dice, abilities, checks, attacks, HP, sheet derivation, event log. No UI, no content. |
 | `packages/content`       | Content-pack format (zod schema), the built-in SRD 5.1 pack and original backgrounds, pack merging.             |
-| `apps/web`               | React + Vite web app (installable PWA later): hero creation, character sheet, dice tray, library.               |
+| `packages/dm`            | The AI Dungeon Master: turn schema, validation, orchestrator, Claude and scripted providers.                    |
+| `packages/mapgen`        | Seeded dungeon, cave, town and wilderness maps; line of sight and pathfinding.                                  |
+| `apps/server`            | Game server: campaigns, WebSockets, room codes, turn reminders, narration voice, serves the app.                |
+| `apps/web`               | Installable web app: creation, sheet, table, TV board, join flow, 3D dice, voice, ambience.                     |
 | `docs/`                  | Vision, architecture, roadmap, decisions, handoff notes, and the master prompt for AI contributors.             |
 | `examples/content-packs` | A sample homebrew pack to copy.                                                                                 |
 

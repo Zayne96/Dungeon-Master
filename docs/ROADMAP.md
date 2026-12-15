@@ -7,57 +7,58 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 - ✅ pnpm monorepo, TypeScript strict, Vitest, GitHub Actions CI
 - ✅ Rules engine: dice notation and seeded RNG, abilities and point buy, proficiency and XP, checks/saves/attacks/contests, HP and death saves, sheet derivation, character validation, event log
 - ✅ Content-pack schema, validation, merging and overrides
-- ✅ SRD 5.1 pack: 9 races, 12 classes (levels 1-3 features and one subclass each), Acolyte, full weapons and armour tables, gear
-- ✅ Five original backgrounds (Lamplighter, Wandering Cartographer, Grave Warden, Disgraced Heir, Beastwarden)
-- ✅ Web: eight-step animated hero creation (standard array, point buy, 4d6 with visible dice), token builder, wax-seal finish
-- ✅ Web: interactive character sheet (click to roll anything, advantage/disadvantage, crit damage, HP/temp HP tracking, equipment toggles, level selector, JSON export)
-- ✅ Web: dice tray with animated dice and roll log; Library with pack import, comfort settings and credits
-- ✅ Reduced-motion and text-size settings
+- ✅ SRD 5.1 pack (9 races, 12 classes at levels 1-3, Acolyte, weapons, armour, gear) and five original backgrounds
+- ✅ Eight-step animated hero creation, token builder, wax-seal finish; interactive character sheet; dice tray; Library
+- ✅ Bespoke brand: gilded vector wordmark, crest mark, Cormorant SC display type
 
-### M1 known gaps (pick up in M2)
+## M2: AI Dungeon Master ✅
 
-- Spells: SRD spell list, slots, prepared/known spells, spellbook UI
-- Class features beyond level 3; subclass choice in the creator; Expertise and Jack of All Trades in skill maths
-- Fighting styles, feats, ASIs on level-up; level-up flow with rolled HP
-- Dragonborn ancestry and other per-race choices; extra language picks; tool choices
-- Conditions (poisoned, prone, etc.) in the engine
-- Monsters / stat blocks (SRD)
+- ✅ Engine: conditions, spells and slots, SRD monsters and encounters, the campaign reducer (state = fold(events)) with undo
+- ✅ `packages/dm`: structured DM turns (zod), validation of every action against the rules, Claude provider (structured outputs, prompt caching, refusal fallback), scripted offline DM
+- ✅ `apps/server`: campaigns as JSONL event logs, REST for actions, a WebSocket per table, room codes
+- ✅ The table in the browser: story feed, roll calls, suggestions, voice or typed actions, party/foes/initiative/quests
 
-## M2: Single-player AI DM text loop ⏳
+## M3: Board + dice ✅
 
-- `apps/server` with campaign storage and the event log
-- `packages/providers`: LLM interface + Claude adapter (model configurable), mock provider for tests
-- DM orchestrator: structured state in, narration + validated tool calls out
-- Scene/journal UI in the tome style; "the story so far" recap
-- SRD monsters, conditions, spells (see gaps above)
+- ✅ `packages/mapgen`: dungeon, cave, town and wilderness maps from a seed; line of sight, pathfinding, difficult terrain
+- ✅ Inked board with soft fog of war, light, animated tokens, click-to-move with path preview and combat movement limits
+- ✅ Physically simulated 3D dice (three + cannon-es) that land on the rolled values
 
-## M3: Board + dice ⏳
+## M4: TV and phones, async play ✅
 
-- Procedural maps (dungeon first), grid, fog of war, dynamic lighting, token movement
-- Physically simulated 3D dice (flick to roll), results streamed to the board
+- ✅ TV screen: framed map that follows the party, party and foe cards, initiative, whose move it is, narration and roll spotlights
+- ✅ Phones join by QR code or room code; a seated device goes straight back to its table
+- ✅ `waitingOn()`: whose move it is, used by every screen and by reminders
+- ✅ Web Push turn reminders (keys generated once), service worker, offline shell
 
-## M4: TV/phone pairing, multiplayer, persistence ⏳
+## M5: Voice ✅
 
-- Room codes / QR, board vs controller clients, WebSocket sync
-- Accounts, async turns, Web Push notifications
+- ✅ Push-to-talk speech input; typed actions written out in an animated hand
+- ✅ Storyteller voice through the server (ElevenLabs behind a `TtsProvider`, cached per line), browser voices as the fallback, one queue so lines never overlap
+- ✅ Sentence captions on the table and the TV
 
-## M5: Voice ⏳
+## M6: Atmosphere + polish ✅ (first pass)
 
-- Push-to-talk STT, narrated TTS with a fantasy narrator voice, captions
-- Typed input rendered as animated handwriting (quill font, stroke animation)
-
-## M6: Procedural generation + polish ⏳
-
-- Towns and wilderness, campaign seeding, ambient music/SFX, final animation pass
+- ✅ Scene ambience synthesised in the browser: storm, dungeon, forest, tavern, town, battle
+- ✅ Screens load on demand; installable app icons and manifest
 
 ## M7: Native builds ⏳
 
-- Tauri (desktop/TV) and Capacitor (mobile) wrappers
+- ⏳ Capacitor wrapper for phones (push through the OS, mic permissions) and a Tauri or TV-browser build for the board
+- ⏳ HTTPS for the home server (needed for reminders and the mic on phones): Tailscale Serve or Caddy, documented in README
 
-## Extras beyond the brief 💡
+## Known gaps
 
-- "Previously on…" narrated recaps
-- Session zero: shared party creation and backstory hooks for the AI DM
-- Human-DM "director's cut" (AI drafts, DM edits before it's spoken)
-- Auto-written in-character hero journals
-- Spectator mode
+- Class features past level 3, subclass choice, level-up flow and feats
+- Spells are tracked but not yet cast from the table UI (the DM narrates them)
+- Movement allowance is per action in combat, not tracked across a turn
+- One shared table log; no accounts (anyone on the network with the code can play)
+
+## Extras beyond the brief
+
+- ✅ Roll spotlight on the TV; mood-shaped narration; scene ambience
+- ✅ "Take the seat back" from a new phone; reminders skip the player who just acted
+- 💡 "Previously on…" narrated recaps when a table is reopened
+- 💡 Session zero: shared party creation and backstory hooks for the DM
+- 💡 Director's cut: a human DM edits the AI's draft before it is spoken
+- 💡 Auto-written in-character hero journals

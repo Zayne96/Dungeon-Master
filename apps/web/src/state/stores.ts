@@ -18,6 +18,9 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   serverVoice: true,
   /** Show the sentence being read aloud as a caption. */
   captions: true,
+  /** Play scene ambience (on the TV, and on single-device tables). */
+  ambience: true,
+  ambienceVolume: 0.45,
   /** Throw physically simulated 3D dice for rolls. */
   dice3d: true,
 });

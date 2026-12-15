@@ -45,3 +45,39 @@ Parchment, leather, gilt, tokens, sigils and dice are drawn in code. No download
 ### 2026-12-15: 2D animated dice now, 3D physics in M3
 
 The M1 dice tray shows every die with a tumble animation. Physically simulated 3D dice belong with the board work.
+
+### 2026-12-15: Brand reworked to feel bespoke
+
+Lux found the first logo and font generic. The wordmark is now vector art: letter outlines from Cormorant SC Bold with a Cinzel Decorative ampersand (both OFL), turned into SVG paths by `apps/web/scripts/build-wordmark.mjs`, plus a gilt crest mark. Cormorant SC is the display face.
+
+### 2026-12-15: Claude Opus 5.5 is the default Dungeon Master
+
+`claude-opus-5-5` at effort `medium`, structured outputs against the DM turn schema, cached system prompt, and server-side refusal fallback. Set `ANTHROPIC_API_KEY` on the server; `DM_MODEL` and `DM_EFFORT` override. Without a key, the scripted DM runs so everything works offline. The key never leaves the server.
+
+### 2026-12-15: The DM proposes, the engine decides
+
+The model returns narration plus typed actions. Each action is validated (known ids, legal targets) and resolved with engine dice before it becomes an event; rejected actions are reported, not applied.
+
+### 2026-12-15: Self-hosted Node server on the home network
+
+One process (`pnpm serve`) serves the built app, the API and WebSockets. Campaigns are JSONL event logs on disk. Cheapest, private, and fast on a LAN. A VPS works the same way later. No database until we need accounts.
+
+### 2026-12-15: Phones roll their own dice; the server replays the faces
+
+The player sees physical dice land, and the server applies the same faces through the engine, so results are visible and still validated.
+
+### 2026-12-15: Web Push for turn reminders
+
+Standard Web Push with VAPID keys generated once into the data folder (or from env). Browsers only allow it on HTTPS or localhost, so phones need the server behind HTTPS (Tailscale Serve or Caddy). Open tabs also nudge with vibration and the tab title.
+
+### 2026-12-15: ElevenLabs as the premium narration voice, browser voices as fallback
+
+Best storytelling quality for the money, simple REST API, key stays on the server, every line cached on disk. Behind a `TtsProvider` interface so another service or a local model can replace it. Without a key, each device uses its own speech synthesis.
+
+### 2026-12-15: Ambience is synthesised, not recorded
+
+Filtered noise and oscillators in Web Audio give rain, drips, wind, crowds and drums with no files to license or download. Plays on the TV (and single-device tables) so phones do not all play at once.
+
+### 2026-12-15: Native builds deferred to M7
+
+The PWA covers phones and TV browsers today. Capacitor is the plan for app-store phones (OS-level push, mic), and a TV browser or Tauri for the board.

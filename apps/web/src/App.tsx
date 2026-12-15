@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRoute, href } from "./state/router";
 import { settingsStore } from "./state/stores";
@@ -6,13 +6,22 @@ import { DiceProvider } from "./state/dice";
 import { DiceTray } from "./components/DiceTray";
 import { DiceStage } from "./components/DiceStage";
 import { Home } from "./screens/Home";
-import { Creator } from "./screens/Creator";
-import { Sheet } from "./screens/Sheet";
-import { Library } from "./screens/Library";
-import { Tables } from "./screens/Tables";
-import { Table } from "./screens/Table";
-import { Join } from "./screens/Join";
-import { Tv } from "./screens/Tv";
+// Screens load when first visited, so the first page opens quickly on a phone.
+const Creator = lazy(() => import("./screens/Creator").then((m) => ({ default: m.Creator })));
+const Sheet = lazy(() => import("./screens/Sheet").then((m) => ({ default: m.Sheet })));
+const Library = lazy(() => import("./screens/Library").then((m) => ({ default: m.Library })));
+const Tables = lazy(() => import("./screens/Tables").then((m) => ({ default: m.Tables })));
+const Table = lazy(() => import("./screens/Table").then((m) => ({ default: m.Table })));
+const Join = lazy(() => import("./screens/Join").then((m) => ({ default: m.Join })));
+const Tv = lazy(() => import("./screens/Tv").then((m) => ({ default: m.Tv })));
+
+function Loading() {
+  return (
+    <p className="flavour on-dark" style={{ textAlign: "center", opacity: 0.7 }}>
+      Turning the page…
+    </p>
+  );
+}
 import { Crest } from "./brand/Logo";
 
 export function App() {
@@ -33,7 +42,9 @@ export function App() {
   if (route.name === "tv")
     return (
       <DiceProvider>
-        <Tv key={key} id={route.id} />
+        <Suspense fallback={<Loading />}>
+          <Tv key={key} id={route.id} />
+        </Suspense>
         <DiceStage />
       </DiceProvider>
     );
@@ -86,13 +97,15 @@ export function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.25 }}
             >
-              {route.name === "home" && <Home />}
-              {route.name === "create" && <Creator />}
-              {route.name === "sheet" && <Sheet id={route.id} />}
-              {route.name === "library" && <Library />}
-              {route.name === "tables" && <Tables />}
-              {route.name === "table" && <Table id={route.id} />}
-              {route.name === "join" && <Join code={route.code} />}
+              <Suspense fallback={<Loading />}>
+                {route.name === "home" && <Home />}
+                {route.name === "create" && <Creator />}
+                {route.name === "sheet" && <Sheet id={route.id} />}
+                {route.name === "library" && <Library />}
+                {route.name === "tables" && <Tables />}
+                {route.name === "table" && <Table id={route.id} />}
+                {route.name === "join" && <Join code={route.code} />}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>

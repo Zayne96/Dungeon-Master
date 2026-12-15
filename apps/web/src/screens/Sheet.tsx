@@ -16,8 +16,7 @@ import { Token } from "../components/Sigil";
 import { useDice } from "../state/dice";
 import { characterStore, saveCharacter, deleteCharacter, useRuleset } from "../state/stores";
 import { navigate } from "../state/router";
-import { initialsOf } from "./Creator";
-import { defaultToken } from "./creator-logic";
+import { defaultToken, initialsOf } from "./creator-logic";
 
 export function Sheet({ id }: { id: string }) {
   const characters = characterStore.use();

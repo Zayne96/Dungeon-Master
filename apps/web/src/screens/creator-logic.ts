@@ -155,3 +155,13 @@ export function draftToCharacter(d: Draft, rules: Ruleset, id: string): Characte
     createdAt: new Date().toISOString(),
   };
 }
+
+export function initialsOf(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0]!.toUpperCase())
+    .slice(0, 2)
+    .join("");
+}

@@ -1,7 +1,6 @@
 import { deriveSheet, type Character, type Ruleset } from "@dnd/rules-engine";
 import { Token } from "./Sigil";
-import { initialsOf } from "../screens/Creator";
-import { defaultToken } from "../screens/creator-logic";
+import { defaultToken, initialsOf } from "../screens/creator-logic";
 
 /** Pick heroes for a table. Heroes whose content pack is missing cannot be chosen. */
 export function HeroPicker({
