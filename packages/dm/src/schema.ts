@@ -108,6 +108,9 @@ const scene = z.object({
 
 const journal = z.object({ type: z.literal("journal"), text: z.string() });
 
+/** Move the story on to another chapter of the adventure book (0-based). */
+const chapter = z.object({ type: z.literal("chapter"), chapter: z.number().int() });
+
 export const dmActionSchema = z.discriminatedUnion("type", [
   requestCheck,
   requestRoll,
@@ -124,6 +127,7 @@ export const dmActionSchema = z.discriminatedUnion("type", [
   quest,
   scene,
   journal,
+  chapter,
 ]);
 
 export const dmTurnSchema = z.object({

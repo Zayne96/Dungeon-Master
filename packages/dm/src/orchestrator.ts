@@ -22,7 +22,7 @@ import {
   type Ruleset,
 } from "@dnd/rules-engine";
 import { applyDmTurn, type AppliedTurn, type NewEvent } from "./apply.js";
-import { buildDmInput, eventsSinceDm, liveEvents } from "./context.js";
+import { buildDmInput, eventsSinceDm, liveEvents, type BookBrief } from "./context.js";
 import type { DmProvider } from "./provider.js";
 
 export interface EventStore {
@@ -138,6 +138,8 @@ export interface TableOptions {
   rng?: Rng;
   /** Max DM turns in a row without player input (monster turns chain). */
   maxChain?: number;
+  /** The adventure book this table plays, if any. */
+  book?: () => BookBrief | undefined;
 }
 
 type Listener = (events: GameEvent[], state: CampaignState) => void;
@@ -185,7 +187,13 @@ export class GameTable {
     try {
       for (let i = 0; i < (this.opts.maxChain ?? 6); i++) {
         if (!dmShouldAct(this.state, this.events)) break;
-        const input = buildDmInput(this.state, this.events, this.opts.sheets(), this.opts.rules);
+        const input = buildDmInput(
+          this.state,
+          this.events,
+          this.opts.sheets(),
+          this.opts.rules,
+          this.opts.book?.(),
+        );
         const turn = await this.opts.provider.takeTurn(input, signal);
         const applied = applyDmTurn(turn, input, this.opts.rules, this.rng);
         this.lastRejected = applied.rejected;

@@ -175,3 +175,19 @@ describe("campaign reducer", () => {
     expect(s.positions).toEqual({});
   });
 });
+
+describe("adventure books", () => {
+  it("remembers the book and the chapter reached", () => {
+    const l = new EventLog<GameEvent>();
+    l.append({
+      type: "campaign.created",
+      actor: "system",
+      name: "Frost",
+      seed: 1,
+      bookId: "science-of-frost",
+    });
+    expect(foldCampaign(l.all())).toMatchObject({ bookId: "science-of-frost", chapter: 0 });
+    l.append({ type: "chapter.reached", actor: "dm", chapter: 2, title: "The Frost Cave" });
+    expect(foldCampaign(l.all()).chapter).toBe(2);
+  });
+});

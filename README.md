@@ -38,6 +38,19 @@ pnpm serve               # builds the app and starts the game server on port 878
 
 **Reminders and the microphone on phones need HTTPS.** Browsers only allow notifications and (on most phones) speech input on secure pages. The easiest way at home is [Tailscale Serve](https://tailscale.com/kb/1312/serve): install Tailscale on the computer and the phones, run `tailscale serve 8787`, and open the `https://….ts.net` address it prints. Everything else works over plain `http://` on your network.
 
+## Adventure books
+
+Under **Play**, pick "Or play an adventure book" and the Dungeon Master runs it chapter by chapter, adapting to what you do.
+
+- **Built in**: _Aid the Elderly_ by Tino Didriksen and _Science of Frost_ by oelburk, both shared under CC BY-SA 4.0.
+- **Your own books**: turn a PDF, Markdown or text adventure you own into a book the DM can run:
+
+  ```bash
+  pnpm import-adventure ~/Books/my-adventure.pdf
+  ```
+
+  With `ANTHROPIC_API_KEY` set, Claude reads the book and writes chapters, scenes, people and foes (one call, roughly a dollar for a long book). Without a key, chapters come from the book's headings. The result is saved in `apps/server/data/books/`, which is never committed. No restart is needed: the server picks it up, and it shows in the lobby when you choose **Game server**. For one-device play, import the same file in the **Library**. Scanned PDFs need OCR first.
+
 ## Repository layout
 
 | Path                     | What it is                                                                                                      |

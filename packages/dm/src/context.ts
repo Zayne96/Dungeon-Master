@@ -48,6 +48,33 @@ export function heroBrief(sheet: CharacterSheet): HeroBrief {
   };
 }
 
+/** The adventure book the DM follows (the shape content packs use for campaigns). */
+export interface BookBrief {
+  id: string;
+  title: string;
+  summary: string;
+  levels?: string;
+  tone?: string;
+  hooks: string[];
+  npcs: { name: string; role: string; description: string; wants?: string }[];
+  chapters: {
+    title: string;
+    summary: string;
+    goal?: string;
+    text?: string;
+    scenes: {
+      title: string;
+      description: string;
+      map?: string;
+      ambience?: string;
+      npcs: string[];
+      encounters: { monsterId: string; count: number; note?: string }[];
+      secrets: string[];
+      treasure: string[];
+    }[];
+  }[];
+}
+
 export interface DmInput {
   state: CampaignState;
   /** Events since the DM last narrated (player speech, rolls, ...). */
@@ -55,6 +82,8 @@ export interface DmInput {
   heroes: HeroBrief[];
   /** Monsters the DM may spawn (id, name, CR, AC, HP dice, attack names). */
   bestiary: { id: string; name: string; cr: string; ac: number; hp: string; actions: string[] }[];
+  /** The adventure book, when the table plays one. */
+  book?: BookBrief;
 }
 
 export function bestiaryBrief(rules: Ruleset): DmInput["bestiary"] {
@@ -87,13 +116,57 @@ export function buildDmInput(
   events: GameEvent[],
   sheets: CharacterSheet[],
   rules: Ruleset,
+  book?: BookBrief,
 ): DmInput {
   return {
     state,
     recent: eventsSinceDm(events),
     heroes: sheets.map(heroBrief),
     bestiary: bestiaryBrief(rules),
+    ...(book ? { book } : {}),
   };
+}
+
+/** The book as the DM reads it: the whole outline, the current chapter in full. */
+export function renderBook(book: BookBrief, chapter: number): string {
+  const i = Math.min(Math.max(0, chapter), book.chapters.length - 1);
+  const ch = book.chapters[i]!;
+  const lines: string[] = [
+    `\n## The adventure book: ${book.title}${book.levels ? ` (levels ${book.levels})` : ""}`,
+    book.summary,
+    ...(book.tone ? [`Tone: ${book.tone}`] : []),
+    ...(book.hooks.length ? [`Hooks: ${book.hooks.join(" / ")}`] : []),
+    "Chapters:",
+    ...book.chapters.map(
+      (c, n) => `${n === i ? "▶" : " "} ${n}. ${c.title}${n === i ? " (the party is here)" : ""}`,
+    ),
+    `\n### Current chapter ${i}: ${ch.title}`,
+    ch.summary,
+    ...(ch.goal ? [`Goal: ${ch.goal}`] : []),
+  ];
+  for (const sc of ch.scenes) {
+    lines.push(`\n#### ${sc.title}${sc.map ? ` [map: ${sc.map}]` : ""}`, sc.description);
+    if (sc.npcs.length) lines.push(`NPCs: ${sc.npcs.join(", ")}`);
+    if (sc.encounters.length)
+      lines.push(
+        `Encounters: ${sc.encounters.map((e) => `${e.count} × ${e.monsterId}${e.note ? ` (${e.note})` : ""}`).join("; ")}`,
+      );
+    if (sc.secrets.length) lines.push(`Secrets: ${sc.secrets.join(" | ")}`);
+    if (sc.treasure.length) lines.push(`Treasure: ${sc.treasure.join(", ")}`);
+  }
+  if (ch.text) lines.push("\n#### From the book", ch.text.slice(0, 60_000));
+  const named = new Set(ch.scenes.flatMap((s) => s.npcs.map((n) => n.toLowerCase())));
+  const npcs = book.npcs.filter((n) => named.has(n.name.toLowerCase()) || !ch.scenes.length);
+  const rest = book.npcs.filter((n) => !npcs.includes(n));
+  if (npcs.length || rest.length) {
+    lines.push("\n### People");
+    for (const n of npcs)
+      lines.push(`- ${n.name}, ${n.role}: ${n.description}${n.wants ? ` Wants: ${n.wants}` : ""}`);
+    for (const n of rest.slice(0, 40)) lines.push(`- ${n.name}, ${n.role}`);
+  }
+  const next = book.chapters[i + 1];
+  if (next) lines.push(`\nNext chapter (${i + 1}): ${next.title}. ${next.summary.slice(0, 400)}`);
+  return lines.join("\n");
 }
 
 function describeEvent(e: GameEvent, state: CampaignState): string | null {
@@ -129,6 +202,7 @@ export function renderDmInput(input: DmInput): string {
   lines.push(`# Campaign: ${s.name || "Untitled"}`);
   if (s.premise) lines.push(`Premise: ${s.premise}`);
   if (s.tone) lines.push(`Tone: ${s.tone}`);
+  if (input.book) lines.push(renderBook(input.book, s.chapter ?? 0));
   lines.push(
     s.scene
       ? `\n## Scene: ${s.scene.title}\n${s.scene.description}`

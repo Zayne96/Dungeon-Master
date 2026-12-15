@@ -47,6 +47,9 @@ export interface CampaignState {
   seed: number;
   tone?: string;
   premise?: string;
+  /** Adventure book in play, and the chapter the party is in. */
+  bookId?: string;
+  chapter: number;
   scene: {
     title: string;
     description: string;
@@ -86,6 +89,7 @@ export function emptyCampaign(id = "campaign"): CampaignState {
     id,
     name: "",
     seed: 0,
+    chapter: 0,
     scene: null,
     party: {},
     monsters: {},
@@ -160,7 +164,10 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         seed: e.seed,
         ...(e.tone ? { tone: e.tone } : {}),
         ...(e.premise ? { premise: e.premise } : {}),
+        ...(e.bookId ? { bookId: e.bookId } : {}),
       };
+    case "chapter.reached":
+      return { ...s, chapter: Math.max(0, Math.floor(e.chapter)) };
     case "party.joined":
       return {
         ...s,

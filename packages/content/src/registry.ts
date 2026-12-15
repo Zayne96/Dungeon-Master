@@ -1,3 +1,4 @@
+import type { CampaignBook } from "./campaign.js";
 import type { Ruleset, SourceRef } from "@dnd/rules-engine";
 import { packSchema, type ContentPack } from "./schema.js";
 
@@ -56,6 +57,8 @@ export interface BuiltRuleset {
   ruleset: Ruleset;
   issues: PackIssue[];
   packs: Pick<ContentPack, "id" | "name" | "version" | "attribution" | "license">[];
+  /** Adventure books from every pack, by id. */
+  campaigns: Record<string, CampaignBook & { pack: string }>;
 }
 
 /**
@@ -74,7 +77,9 @@ export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
     conditions: {},
   };
   const issues: PackIssue[] = [];
+  const campaigns: BuiltRuleset["campaigns"] = {};
   for (const pack of packs) {
+    for (const c of pack.campaigns ?? []) campaigns[c.id] = { ...c, pack: pack.id };
     const source: SourceRef = {
       pack: pack.id,
       ...(pack.attribution ? { attribution: pack.attribution } : {}),
@@ -121,9 +126,20 @@ export function buildRuleset(packs: ContentPack[]): BuiltRuleset {
         });
   for (const b of Object.values(ruleset.backgrounds))
     b.equipment.forEach((i) => missing(i.item, `${b.source.pack}:${b.id}`));
+  for (const c of Object.values(campaigns))
+    for (const ch of c.chapters)
+      for (const sc of ch.scenes)
+        for (const enc of sc.encounters)
+          if (!ruleset.monsters[enc.monsterId])
+            issues.push({
+              pack: c.pack,
+              severity: "warning",
+              message: `${c.id}: "${sc.title}" uses a monster not in the bestiary ("${enc.monsterId}"); the DM will improvise`,
+            });
   return {
     ruleset,
     issues,
+    campaigns,
     packs: packs.map(({ id, name, version, attribution, license }) => ({
       id,
       name,

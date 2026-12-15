@@ -13,7 +13,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "import-adventure": "pnpm --filter @dnd/server import-adventure"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { deriveSheet } from "@dnd/rules-engine";
 import { Frame, Divider } from "../components/Frame";
@@ -22,11 +22,22 @@ const PREMISES = [
   },
 ];
 
+interface BookCard {
+  id: string;
+  title: string;
+  summary: string;
+  levels?: string | undefined;
+  credit?: string | undefined;
+  license?: string | undefined;
+  personal: boolean;
+  chapters: number;
+}
+
 export function Tables() {
   const tables = tableStore.use();
   const heroes = characterStore.use();
   const packs = packStore.use();
-  const { ruleset } = useRuleset();
+  const { ruleset, campaigns } = useRuleset();
   const server = useGameServer();
   const [name, setName] = useState(PREMISES[0]!.title);
   const [premise, setPremise] = useState(PREMISES[0]!.text);
@@ -44,6 +55,34 @@ export function Tables() {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [bookId, setBookId] = useState<string | null>(null);
+  const [serverBooks, setServerBooks] = useState<BookCard[]>([]);
+  useEffect(() => {
+    if (where !== "server" || !server.url) return;
+    let live = true;
+    fetch(`${server.url}/api/books`)
+      .then((r) => (r.ok ? (r.json() as Promise<BookCard[]>) : []))
+      .then((b) => live && setServerBooks(b))
+      .catch(() => live && setServerBooks([]));
+    return () => {
+      live = false;
+    };
+  }, [where, server.url]);
+  const books = useMemo(() => {
+    const here: BookCard[] = Object.values(campaigns).map((b) => ({
+      id: b.id,
+      title: b.title,
+      summary: b.summary,
+      levels: b.levels,
+      credit: b.credit,
+      license: b.license,
+      personal: b.personal,
+      chapters: b.chapters.length,
+    }));
+    const extra = where === "server" ? serverBooks.filter((b) => !campaigns[b.id]) : [];
+    return [...here, ...extra];
+  }, [campaigns, serverBooks, where]);
+  const book = books.find((b) => b.id === bookId) ?? null;
 
   async function begin() {
     setBusy(true);
@@ -52,6 +91,7 @@ export function Tables() {
       const meta = await createTable({
         name: name.trim() || "An untitled adventure",
         premise,
+        ...(book ? { bookId: book.id } : {}),
         heroes: playable.filter((h) => chosen.includes(h.id)),
         server: where === "server" ? server.url : null,
         packs,
@@ -177,8 +217,9 @@ export function Tables() {
                   <button
                     key={p.title}
                     className="choice-card"
-                    aria-pressed={name === p.title}
+                    aria-pressed={!book && name === p.title}
                     onClick={() => {
+                      setBookId(null);
                       setName(p.title);
                       setPremise(p.text);
                     }}
@@ -189,6 +230,44 @@ export function Tables() {
                 ))}
               </div>
             </div>
+            {books.length > 0 && (
+              <div>
+                <div className="small-caps muted" style={{ marginBottom: 6 }}>
+                  Or play an adventure book
+                </div>
+                <div className="card-grid">
+                  {books.map((b) => (
+                    <button
+                      key={b.id}
+                      className="choice-card"
+                      aria-pressed={bookId === b.id}
+                      onClick={() => {
+                        setBookId(b.id);
+                        setName(b.title);
+                        setPremise(b.summary);
+                      }}
+                    >
+                      <h3>{b.title}</h3>
+                      <p className="flavour">{b.summary}</p>
+                      <p className="muted" style={{ fontSize: "0.8rem", margin: 0 }}>
+                        {[
+                          `${b.chapters} ${b.chapters === 1 ? "chapter" : "chapters"}`,
+                          b.levels ? `levels ${b.levels}` : null,
+                          b.personal ? "your own copy" : b.license,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+                {book?.credit && (
+                  <p className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>
+                    {book.credit}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="field">
               <label htmlFor="t-name">Title</label>
               <input
@@ -199,7 +278,9 @@ export function Tables() {
               />
             </div>
             <div className="field">
-              <label htmlFor="t-premise">Premise for the Dungeon Master</label>
+              <label htmlFor="t-premise">
+                {book ? "Notes for the Dungeon Master" : "Premise for the Dungeon Master"}
+              </label>
               <textarea
                 id="t-premise"
                 className="ink-textarea"

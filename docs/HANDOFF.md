@@ -1,5 +1,12 @@
 # Handoff
 
+## 2026-12-15: Kokoro voice and adventure books (Claude)
+
+- Storyteller voice is Kokoro (as in Lux Reader), on the server by default and optionally in the browser. The model download from Hugging Face could not be tested from the build sandbox; it is covered by tests with a fake model.
+- Adventure books: lobby section "Or play an adventure book". Built in: Aid the Elderly and Science of Frost (CC BY-SA 4.0, see DECISIONS). `pnpm import-adventure <file>` turns a PDF, Markdown or text book into `apps/server/data/books/<id>.json`; the server lists it at `/api/books`.
+- Tests: rules-engine 79, content 32, mapgen 7, dm 12, server 12, web 10. Typecheck clean. Checked in a headless browser: picking a book on this device and on the server, including an imported PDF.
+- Next: try the importer on a real book with a key and tune the outline prompt; consider reading maps from the PDF.
+
 ## 2026-12-15: M2 to M6 delivered (Claude)
 
 Everything is on PR 1 (`claude/project-thread-xuja7r`), which Lux asked to keep open.

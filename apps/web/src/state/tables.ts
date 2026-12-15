@@ -18,7 +18,8 @@ import {
 import { GameTable, MockDm, foldEvents, rollForRequest, type EventStore } from "@dnd/dm";
 import { createPersistedStore } from "./persist";
 import { playDice, recordingFaces } from "./dice-theatre";
-import { characterStore, newId, settingsStore } from "./stores";
+import { characterStore, newId, packStore, settingsStore } from "./stores";
+import { defaultRuleset } from "@dnd/content";
 
 export interface TableMeta {
   id: string;
@@ -30,6 +31,8 @@ export interface TableMeta {
   server?: string;
   remoteId?: string;
   code?: string;
+  /** The adventure book being played, if any. */
+  bookId?: string;
 }
 
 export const tableStore = createPersistedStore<TableMeta[]>("dd.tables.v1", []);
@@ -103,6 +106,11 @@ abstract class BaseClient implements TableClient {
   close() {}
 }
 
+/** Built-in books and those inside packs imported in the Library. */
+function bookFor(id: string) {
+  return defaultRuleset(packStore.get()).campaigns[id];
+}
+
 function heroesFor(meta: TableMeta): Character[] {
   const all = characterStore.get();
   return meta.heroIds.flatMap((id) => all.filter((c) => c.id === id));
@@ -121,6 +129,7 @@ export class LocalClient extends BaseClient {
       provider: new MockDm(),
       store: new LocalStore(eventsKey(meta.id)),
       sheets: () => heroesFor(meta).map((h) => deriveSheet(h, rules)),
+      book: () => (meta.bookId ? bookFor(meta.bookId) : undefined),
     });
     this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));
     this.set({ roster: heroesFor(meta) });
@@ -351,6 +360,7 @@ export function useGameServer(): ServerInfo {
 export async function createTable(opts: {
   name: string;
   premise: string;
+  bookId?: string;
   heroes: Character[];
   server: string | null;
   packs: unknown[];
@@ -360,6 +370,7 @@ export async function createTable(opts: {
     name: opts.name,
     createdAt: new Date().toISOString(),
     heroIds: opts.heroes.map((h) => h.id),
+    ...(opts.bookId ? { bookId: opts.bookId } : {}),
   };
   let meta: TableMeta;
   if (opts.server) {
@@ -369,6 +380,7 @@ export async function createTable(opts: {
       body: JSON.stringify({
         name: opts.name,
         premise: opts.premise,
+        ...(opts.bookId ? { bookId: opts.bookId } : {}),
         heroes: opts.heroes,
         packs: opts.packs,
       }),
@@ -392,6 +404,7 @@ export async function createTable(opts: {
           name: opts.name,
           seed: Math.floor(Math.random() * 2 ** 31),
           premise: opts.premise,
+          ...(opts.bookId ? { bookId: opts.bookId } : {}),
         },
         ...opts.heroes.map((h) => {
           const sheet = deriveSheet(h, opts.rules);

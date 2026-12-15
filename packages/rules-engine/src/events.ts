@@ -32,7 +32,17 @@ export interface NoteEvent extends EventBase {
 }
 
 export type CampaignEventBody =
-  | { type: "campaign.created"; name: string; seed: number; tone?: string; premise?: string }
+  | {
+      type: "campaign.created";
+      name: string;
+      seed: number;
+      tone?: string;
+      premise?: string;
+      /** The adventure book being played, if any (a campaign id from a content pack). */
+      bookId?: string;
+    }
+  /** The party has moved on to a chapter of the adventure book (0-based). */
+  | { type: "chapter.reached"; chapter: number; title?: string }
   | {
       type: "party.joined";
       characterId: string;

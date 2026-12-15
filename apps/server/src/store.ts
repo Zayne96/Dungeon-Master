@@ -14,6 +14,8 @@ export interface CampaignMeta {
   heroes: Character[];
   /** Extra content packs (raw JSON) the table plays with. */
   packs: unknown[];
+  /** The adventure book this table plays, if any. */
+  bookId?: string;
 }
 
 export class JsonlStore implements EventStore {

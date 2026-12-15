@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { campaignBookSchema } from "./campaign.js";
 import {
   CONDITIONS,
   SPELL_SCHOOLS,
@@ -228,6 +229,8 @@ export const packSchema = z.object({
   spells: z.array(spellSchema).default([]),
   monsters: z.array(monsterSchema).default([]),
   conditions: z.record(z.string(), z.string()).default({}),
+  /** Adventure books the DM can run. */
+  campaigns: z.array(campaignBookSchema).default([]),
 });
 
 export type ContentPack = z.infer<typeof packSchema>;

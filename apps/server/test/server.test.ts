@@ -102,3 +102,57 @@ describe("game server", () => {
     expect((await fetch(`${base}/api/campaigns/zzzz`)).status).toBe(404);
   });
 });
+
+describe("adventure books", () => {
+  it("lists built-in and imported books and starts a table in one", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    mkdirSync(join(dir, "books"), { recursive: true });
+    writeFileSync(
+      join(dir, "books", "mine.json"),
+      JSON.stringify({
+        id: "my-own-book",
+        title: "My Own Book",
+        summary: "A book on this computer.",
+        personal: true,
+        chapters: [
+          {
+            title: "One",
+            summary: "It begins.",
+            scenes: [{ title: "A hall", description: "Dusty." }],
+          },
+        ],
+      }),
+    );
+    const books = (await (await fetch(`${base}/api/books`)).json()) as {
+      id: string;
+      source: string;
+      personal: boolean;
+    }[];
+    expect(books.find((b) => b.id === "aid-the-elderly")?.source).toBe("built-in");
+    expect(books.find((b) => b.id === "my-own-book")).toMatchObject({
+      source: "this computer",
+      personal: true,
+    });
+
+    expect(
+      (await post("/api/campaigns", { name: "X", bookId: "nope", heroes: [hero] })).status,
+    ).toBe(400);
+    const res = await post("/api/campaigns", {
+      name: "Mine",
+      bookId: "my-own-book",
+      heroes: [hero],
+    });
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    await until(async () => {
+      const got = (await (await fetch(`${base}/api/campaigns/${id}`)).json()) as {
+        meta: { bookId?: string };
+        events: { type: string; title?: string }[];
+      };
+      return (
+        got.meta.bookId === "my-own-book" &&
+        got.events.some((e) => e.type === "scene.set" && e.title === "A hall")
+      );
+    });
+  });
+});

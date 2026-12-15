@@ -56,9 +56,12 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 
 ## Extras beyond the brief
 
+- ✅ Adventure books: two Creative Commons one-shots built in, and `pnpm import-adventure` for books you own
+
 - ✅ Roll spotlight on the TV; mood-shaped narration; scene ambience
 - ✅ "Take the seat back" from a new phone; reminders skip the player who just acted
 - 💡 "Previously on…" narrated recaps when a table is reopened
 - 💡 Session zero: shared party creation and backstory hooks for the DM
 - 💡 Director's cut: a human DM edits the AI's draft before it is spoken
 - 💡 Auto-written in-character hero journals
+- 💡 Importer: read maps and stat blocks from the book's pages, not just its text

@@ -359,6 +359,20 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
       case "journal":
         events.push({ type: "journal.entry", actor: "dm", text: a.text });
         break;
+      case "chapter": {
+        const book = input.book;
+        if (!book) {
+          reject("no adventure book at this table");
+          break;
+        }
+        const ch = book.chapters[a.chapter];
+        if (!ch) {
+          reject(`the book has chapters 0 to ${book.chapters.length - 1}`);
+          break;
+        }
+        events.push({ type: "chapter.reached", actor: "dm", chapter: a.chapter, title: ch.title });
+        break;
+      }
     }
   }
   return { events, rejected };

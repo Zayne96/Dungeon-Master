@@ -11,11 +11,12 @@ import { networkInterfaces } from "node:os";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import { deriveSheet, fixedFaces, type Character, type GameEvent } from "@dnd/rules-engine";
-import { defaultRuleset, parsePack, type ContentPack } from "@dnd/content";
+import { defaultRuleset, parsePack, type CampaignBook, type ContentPack } from "@dnd/content";
 import { GameTable, rollForRequest, waitingOn, type DmProvider } from "@dnd/dm";
 import { CampaignFiles, type CampaignMeta } from "./store.js";
 import { subscriptionSchema, type PushSender } from "./push.js";
 import type { TtsProvider } from "./tts.js";
+import { listing, loadLocalBooks } from "./books.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -53,6 +54,7 @@ const bodies = {
   create: z.object({
     name: z.string().min(1).max(120),
     premise: z.string().max(2000).optional(),
+    bookId: z.string().max(120).optional(),
     tone: z.string().max(200).optional(),
     heroes: z.array(characterSchema).max(8).default([]),
     packs: z.array(z.unknown()).max(20).default([]),
@@ -89,18 +91,27 @@ const bodies = {
   }),
 };
 
-function rulesFor(meta: CampaignMeta) {
+function builtFor(meta: CampaignMeta) {
   const packs = meta.packs.flatMap((p) => {
     const r = parsePack(p);
     return r.ok ? [r.pack as ContentPack] : [];
   });
-  return defaultRuleset(packs).ruleset;
+  return defaultRuleset(packs);
 }
+const rulesFor = (meta: CampaignMeta) => builtFor(meta).ruleset;
 
 export function createGameServer(opts: ServerOptions) {
   const files = new CampaignFiles(opts.dataDir);
   const live = new Map<string, Live>();
   const ready = files.init();
+  const booksDir = join(opts.dataDir, "books");
+
+  /** A book by id: the table's packs and built-ins first, then this computer's imports. */
+  async function findBook(meta: CampaignMeta, id: string): Promise<CampaignBook | undefined> {
+    return (
+      builtFor(meta).campaigns[id] ?? (await loadLocalBooks(booksDir)).find((b) => b.id === id)
+    );
+  }
 
   async function open(id: string): Promise<Live | null> {
     const cached = live.get(id);
@@ -109,12 +120,15 @@ export function createGameServer(opts: ServerOptions) {
     const meta = await files.loadMeta(id);
     if (!meta) return null;
     const rules = rulesFor(meta);
+    const book = meta.bookId ? await findBook(meta, meta.bookId) : undefined;
+    if (meta.bookId && !book) console.warn(`Campaign ${id}: book ${meta.bookId} is missing`);
     const table = new GameTable({
       id,
       rules,
       provider: opts.provider,
       store: files.events(id),
       sheets: () => entry.meta.heroes.map((h) => deriveSheet(h, rules)),
+      book: () => book,
     });
     const entry: Live = { meta, table, sockets: new Set(), lastNudge: null, lastActor: null };
     await table.load();
@@ -274,6 +288,11 @@ export function createGameServer(opts: ServerOptions) {
       });
       return res.end(out.audio);
     }
+    if (path[0] === "books" && method === "GET") {
+      const builtIn = Object.values(defaultRuleset().campaigns).map((b) => listing(b, "built-in"));
+      const local = (await loadLocalBooks(booksDir)).map((b) => listing(b, "this computer"));
+      return send(res, 200, [...builtIn, ...local]);
+    }
     if (path[0] === "push") return send(res, 200, { publicKey: opts.push?.publicKey ?? null });
     if (path[0] === "join" && path[1]) {
       await ready;
@@ -310,7 +329,11 @@ export function createGameServer(opts: ServerOptions) {
         createdAt: new Date().toISOString(),
         heroes: body.heroes as unknown as Character[],
         packs: body.packs,
+        ...(body.bookId ? { bookId: body.bookId } : {}),
       };
+      const book = body.bookId ? await findBook(meta, body.bookId) : undefined;
+      if (body.bookId && !book)
+        return send(res, 400, { error: `No adventure called ${body.bookId}` });
       for (const h of meta.heroes) deriveSheet(h, rulesFor(meta)); // throws on unknown race/class
       await files.saveMeta(meta);
       const entry = (await open(meta.id))!;
@@ -322,6 +345,7 @@ export function createGameServer(opts: ServerOptions) {
           seed: randomInt(2 ** 31),
           ...(body.tone ? { tone: body.tone } : {}),
           ...(body.premise ? { premise: body.premise } : {}),
+          ...(book ? { bookId: book.id } : {}),
         },
         ...meta.heroes.map((h) => joinEvent(meta, h)),
       ]);

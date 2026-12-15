@@ -178,3 +178,74 @@ describe("GameTable with the scripted DM", () => {
     expect(t.state.party["pc-1"]!.gold).toBe(0);
   });
 });
+
+describe("adventure books", () => {
+  const { campaigns } = defaultRuleset();
+  const book = campaigns["science-of-frost"]!;
+
+  async function bookTable() {
+    const table = new GameTable({
+      id: "t-book",
+      rules: ruleset,
+      provider: new MockDm(),
+      store: new MemoryStore(),
+      sheets: () => [sheet],
+      rng: seededRng(3),
+      book: () => book,
+    });
+    await table.load();
+    await table.append([
+      { type: "campaign.created", actor: "system", name: "Frost", seed: 3, bookId: book.id },
+      {
+        type: "party.joined",
+        actor: "system",
+        characterId: hero.id,
+        name: hero.name,
+        maxHp: sheet.maxHp,
+        ac: sheet.armorClass.value,
+        level: 1,
+      },
+    ]);
+    return table;
+  }
+
+  it("gives the DM the outline and the current chapter in full", async () => {
+    const t = await bookTable();
+    const text = renderDmInput(buildDmInput(t.state, t.events, [sheet], ruleset, book));
+    expect(text).toContain("Science of Frost");
+    expect(text).toContain("▶");
+    expect(text).toContain("Elder Thora");
+    expect(t.state.bookId).toBe("science-of-frost");
+  });
+
+  it("opens in the book's first scene and moves chapter by chapter", async () => {
+    const t = await bookTable();
+    await t.runDm();
+    expect(t.state.chapter).toBe(0);
+    expect(t.state.scene?.title ?? "").toMatch(/Shurgaard/);
+    await t.say(hero.id, "We head out and move on to the forest.");
+    expect(t.state.chapter).toBe(1);
+    expect(Object.values(t.state.monsters).some((m) => m.monsterId === "winter-wolf")).toBe(true);
+  });
+
+  it("refuses a chapter the book does not have", () => {
+    const input = { ...buildDmInput(emptyLike(), [], [sheet], ruleset, book) };
+    const r = applyDmTurn(
+      {
+        narration: "Skip!",
+        speaker: "Narrator",
+        mood: "calm",
+        suggestions: [],
+        actions: [{ type: "chapter", chapter: 99 }],
+      },
+      input,
+      ruleset,
+      seededRng(1),
+    );
+    expect(r.rejected.length).toBe(1);
+  });
+});
+
+function emptyLike() {
+  return foldEvents([], "x");
+}

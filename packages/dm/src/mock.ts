@@ -58,7 +58,8 @@ export class MockDm implements DmProvider {
         ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
         : (names[0] ?? "traveller");
 
-    // 1. Opening.
+    // 1. Opening: from the adventure book when there is one.
+    if (!s.scene && input.book) return this.bookScene(input, 0, 0);
     if (!s.scene) {
       return turn(
         `Rain hammers the roof of the old Tallow Mill as ${party} ${names.length > 1 ? "shelter" : "shelters"} beneath its beams. The miller, pale and shaking, points at a trapdoor slick with river water. "My daughter went down after the singing," she whispers. "That was last night. The singing hasn't stopped." Faintly, from below, a voice hums a tune with no words.`,
@@ -272,6 +273,11 @@ export class MockDm implements DmProvider {
     const text = said.text.toLowerCase();
     const skill = (k: string) => hero.skills[k] ?? 0;
 
+    if (!s.combat && input.book) {
+      const moved = this.bookExplore(input, text, hero);
+      if (moved) return moved;
+    }
+
     if (s.combat) {
       if (current && current.id !== hero.id) {
         return turn(`Hold, ${hero.name}. It is ${current.name}'s turn.`, [], [], "combat");
@@ -437,4 +443,116 @@ export class MockDm implements DmProvider {
       "calm",
     );
   }
+
+  /** Where the party is in the book: chapter and scene index, by the scene title. */
+  private bookPlace(input: DmInput): { chapter: number; scene: number } {
+    const book = input.book!;
+    const chapter = Math.min(input.state.chapter ?? 0, book.chapters.length - 1);
+    const scenes = book.chapters[chapter]?.scenes ?? [];
+    const at = scenes.findIndex((sc) => sc.title === input.state.scene?.title);
+    return { chapter, scene: Math.max(0, at) };
+  }
+
+  /** Narrates a scene from the book and sets it on the board. */
+  private bookScene(input: DmInput, chapter: number, scene: number): DmTurn {
+    const book = input.book!;
+    const ch = book.chapters[chapter]!;
+    const sc = ch.scenes[scene];
+    const opening = chapter === 0 && scene === 0 && !input.state.scene;
+    const text = sc?.description || ch.summary;
+    const narration = opening
+      ? `${book.title}. ${firstSentences(book.summary, 2)} ${firstSentences(text, 3)}`
+      : firstSentences(text, 4);
+    const actions: DmAction[] = [];
+    if (chapter !== (input.state.chapter ?? 0)) actions.push({ type: "chapter", chapter });
+    actions.push({
+      type: "set_scene",
+      title: sc?.title ?? ch.title,
+      description: firstSentences(text, 1),
+      map: (sc?.map as "dungeon" | "cave" | "town" | "wilderness" | "none" | undefined) ?? "none",
+      ambience:
+        (sc?.ambience as
+          "tavern" | "dungeon" | "forest" | "storm" | "town" | "battle" | "silence") ?? "silence",
+    });
+    if (opening)
+      actions.push({
+        type: "quest",
+        questId: `chapter-${chapter}`,
+        title: ch.goal ? firstSentences(ch.goal, 1) : ch.title,
+        status: "active",
+        note: firstSentences(ch.summary, 1),
+      });
+    const foes = (sc?.encounters ?? []).filter((e) =>
+      input.bestiary.some((b) => b.id === e.monsterId),
+    );
+    if (foes.length) {
+      for (const f of foes)
+        actions.push({
+          type: "spawn_monsters",
+          monsterId: f.monsterId,
+          count: Math.min(f.count, 4),
+        });
+      actions.push({ type: "start_combat" });
+    }
+    return turn(
+      narration,
+      actions,
+      foes.length ? ["Attack!", "Fall back"] : ["Look around", "Talk to someone", "Move on"],
+      foes.length ? "combat" : opening ? "tense" : "calm",
+    );
+  }
+
+  /** Moving on, and talking to the book's people, when not in a fight. */
+  private bookExplore(input: DmInput, text: string, hero: HeroBrief): DmTurn | null {
+    const book = input.book!;
+    const at = this.bookPlace(input);
+    const ch = book.chapters[at.chapter]!;
+    if (/move on|onward|continue|next|leave|travel|go |head |press on|deeper|follow/.test(text)) {
+      if (at.scene + 1 < ch.scenes.length) return this.bookScene(input, at.chapter, at.scene + 1);
+      if (at.chapter + 1 < book.chapters.length) return this.bookScene(input, at.chapter + 1, 0);
+      return turn(
+        `The tale of ${book.title} draws to its close. Whatever comes next is yours to write.`,
+        [
+          {
+            type: "quest",
+            questId: `chapter-${at.chapter}`,
+            title: ch.title,
+            status: "completed",
+            note: "The book is finished.",
+          },
+        ],
+        [],
+        "triumphant",
+      );
+    }
+    if (/talk|ask|speak|greet|question/.test(text)) {
+      const sc = ch.scenes[at.scene];
+      const name = sc?.npcs[0];
+      const npc = book.npcs.find((p) => p.name === name) ?? book.npcs[0];
+      if (npc)
+        return turn(
+          `${npc.name} regards ${hero.name}. ${firstSentences(npc.description, 2)}${npc.wants ? ` It is clear they want ${npc.wants.replace(/\.$/, "")}.` : ""}`,
+          [],
+          ["Ask about the way ahead", "Offer help", "Move on"],
+          "calm",
+          npc.name,
+        );
+    }
+    if (/look|search|investigate|examine/.test(text)) {
+      const secret = ch.scenes[at.scene]?.secrets[0];
+      if (secret)
+        return turn(
+          `${hero.name} looks closer. ${secret}`,
+          [{ type: "journal", text: secret }],
+          ["Move on", "Talk to someone"],
+          "tense",
+        );
+    }
+    return null;
+  }
+}
+
+function firstSentences(text: string, n: number): string {
+  const parts = text.match(/[^.!?]+[.!?]+["”’]*\s*/g) ?? [text];
+  return parts.slice(0, n).join("").trim();
 }
