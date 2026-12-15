@@ -6,8 +6,12 @@ A premium digital tabletop where an AI (or a human) runs your Dungeons & Dragons
 
 ## Quick start
 
+**On Windows:** double-click **`Start DnD.bat`** in the project folder. The first time, it installs Node.js (with winget) and the app's packages, which takes a few minutes. Then it starts the game server and opens the game in your browser. Keep its window open while you play; close it to stop. If it says Node.js was just installed, close the window and double-click it again.
+
+**By hand** (any system):
+
 ```bash
-corepack enable          # once, provides pnpm
+corepack enable          # once, provides pnpm (or: npm install -g pnpm)
 pnpm install
 pnpm dev                 # just the web app, http://localhost:5173 (offline scripted DM)
 pnpm test && pnpm typecheck
