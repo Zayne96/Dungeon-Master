@@ -1,0 +1,53 @@
+import { useMemo } from "react";
+import type { Character } from "@dnd/rules-engine";
+import { defaultRuleset, type ContentPack } from "@dnd/content";
+import { createPersistedStore } from "./persist";
+
+export const characterStore = createPersistedStore<Character[]>("dd.characters.v1", []);
+export const packStore = createPersistedStore<ContentPack[]>("dd.packs.v1", []);
+export const settingsStore = createPersistedStore("dd.settings.v1", {
+  reducedMotion: false,
+  textScale: 1,
+  /** Game server origin, e.g. http://192.168.1.20:8787. Empty: use this page's origin if it is one. */
+  serverUrl: "",
+  /** Read the Dungeon Master's narration aloud. */
+  narrate: true,
+  /** Preferred speech-synthesis voice name. */
+  voice: "",
+  /** Use the game server's storyteller voice when it has one. */
+  serverVoice: true,
+  /** Kokoro storyteller voice (the free natural voice Lux Reader uses). */
+  storyVoice: "bm_george",
+  /** Run Kokoro on this device when no server speaks for the table (downloads once). */
+  deviceKokoro: false,
+  /** Show the sentence being read aloud as a caption. */
+  captions: true,
+  /** Play scene ambience (on the TV, and on single-device tables). */
+  ambience: true,
+  ambienceVolume: 0.45,
+  /** Throw physically simulated 3D dice for rolls. */
+  dice3d: true,
+});
+
+export function useRuleset() {
+  const packs = packStore.use();
+  return useMemo(() => defaultRuleset(packs), [packs]);
+}
+
+export function saveCharacter(c: Character) {
+  characterStore.set((all) => {
+    const i = all.findIndex((x) => x.id === c.id);
+    if (i === -1) return [...all, c];
+    const copy = [...all];
+    copy[i] = c;
+    return copy;
+  });
+}
+
+export function deleteCharacter(id: string) {
+  characterStore.set((all) => all.filter((c) => c.id !== id));
+}
+
+export function newId(prefix = "pc") {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}

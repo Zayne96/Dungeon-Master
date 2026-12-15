@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vite/
+apps/server/data/
+
+# Adventures you own: never commit them
+*.pdf
+/books/
