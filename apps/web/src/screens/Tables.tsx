@@ -7,6 +7,7 @@ import { characterStore, packStore, useRuleset } from "../state/stores";
 import { href, navigate } from "../state/router";
 import { createTable, deleteTable, tableStore, useGameServer } from "../state/tables";
 import { UploadBook } from "../components/UploadBook";
+import { PEER } from "../state/p2p";
 
 const PREMISES = [
   {
@@ -51,8 +52,8 @@ export function Tables({ board = false }: { board?: boolean }) {
     }
   });
   const [chosen, setChosen] = useState<string[]>(() => playable.slice(0, 4).map((h) => h.id));
-  const [where, setWhere] = useState<"local" | "server">("local");
-  // Board mode: this screen is the TV / DM screen, so play through the game server.
+  const [where, setWhere] = useState<"local" | "host" | "server">(board ? "host" : "local");
+  // Board mode: this screen is the TV / DM screen. Use the game server when there is one.
   useEffect(() => {
     if (board && server.url) setWhere("server");
   }, [board, server.url]);
@@ -107,12 +108,12 @@ export function Tables({ board = false }: { board?: boolean }) {
         premise,
         ...(book ? { bookId: book.id } : {}),
         heroes: board ? [] : playable.filter((h) => chosen.includes(h.id)),
-        server: where === "server" ? server.url : null,
+        server: where === "server" ? server.url : where === "host" ? PEER : null,
         packs,
         rules: ruleset,
       });
       navigate(
-        board && meta.mode === "remote"
+        board && meta.mode !== "local"
           ? { name: "tv", id: meta.id }
           : { name: "table", id: meta.id },
       );
@@ -141,7 +142,7 @@ export function Tables({ board = false }: { board?: boolean }) {
                   <h3>{t.name}</h3>
                   <p className="flavour">
                     {t.heroIds.length} {t.heroIds.length === 1 ? "hero" : "heroes"} ·{" "}
-                    {t.mode === "remote" ? `Room ${t.code}` : "This device"} · begun{" "}
+                    {t.mode === "local" ? "This device" : `Room ${t.code}`} · begun{" "}
                     {new Date(t.createdAt).toLocaleDateString()}
                   </p>
                 </a>
@@ -343,14 +344,25 @@ export function Tables({ board = false }: { board?: boolean }) {
                 Who runs the game
               </div>
               <div className="card-grid">
+                {!board && (
+                  <button
+                    className="choice-card"
+                    aria-pressed={where === "local"}
+                    onClick={() => setWhere("local")}
+                  >
+                    <h3>Just this device</h3>
+                    <p className="flavour">Everyone plays here. Works offline, with no setup.</p>
+                  </button>
+                )}
                 <button
                   className="choice-card"
-                  aria-pressed={where === "local"}
-                  onClick={() => setWhere("local")}
+                  aria-pressed={where === "host"}
+                  onClick={() => setWhere("host")}
                 >
-                  <h3>This device</h3>
+                  <h3>This device, phones join</h3>
                   <p className="flavour">
-                    A scripted Dungeon Master plays a short adventure. Works offline, with no setup.
+                    This screen hosts the table and shows a room code; phones join with it from
+                    anywhere. Keep this page open while you play.
                   </p>
                 </button>
                 <button
@@ -373,7 +385,7 @@ export function Tables({ board = false }: { board?: boolean }) {
             <div style={{ textAlign: "center" }}>
               <motion.button
                 className="btn primary"
-                disabled={busy || (board ? where !== "server" : chosen.length === 0)}
+                disabled={busy || (board ? where === "local" : chosen.length === 0)}
                 onClick={() => void begin()}
                 whileTap={{ scale: 0.97 }}
               >

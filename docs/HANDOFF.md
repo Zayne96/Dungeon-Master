@@ -1,5 +1,11 @@
 # Handoff
 
+## 2026-12-21: One link (Claude)
+
+- GitHub Pages publishes `apps/web` from `main` (`.github/workflows/pages.yml`). PR 1 and PR 2 are merged.
+- Host tables (`mode: "host"`) and peer joins: see DECISIONS. Tested in headless Chromium with a local PeerJS broker (`npm i peer`, `PeerServer({port: 9000})`, `localStorage dd.peerServer=http://127.0.0.1:9000/`): the PC opens the board, a phone joins by code, gets the controller, acts, and the DM's roll request reaches the phone.
+- Next: TURN for mobile data, a "previously on" recap when the host reopens, optional Claude DM in the browser with the user's own key.
+
 ## 2026-12-21: Campaign upload and scene maps from the book (Claude)
 
 - Lobby (Game server): **Upload a campaign** sends a PDF, Markdown or text file to `POST /api/books/import` (`apps/server/src/book-upload.ts`); the app polls the job and selects the new book.
