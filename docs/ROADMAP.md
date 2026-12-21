@@ -61,6 +61,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 - ✅ TV overlay: initiative portraits, party cards, narration bar, join card
 
 - ✅ Adventure books: two Creative Commons one-shots built in, and `pnpm import-adventure` for books you own
+- ✅ One link (GitHub Pages): the TV's computer hosts, phones join by room code over WebRTC, books are read in the browser
 - ✅ Upload a campaign from the app; every scene of a book gets a procedurally generated map that follows its description (size, water, light, altar, throne, campfire, furniture)
 
 - ✅ Roll spotlight on the TV; mood-shaped narration; scene ambience

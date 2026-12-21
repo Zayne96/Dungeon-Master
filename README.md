@@ -21,7 +21,11 @@ Node 22+ required.
 
 ## Online link
 
-Every push to `main` publishes the web app to GitHub Pages: **https://zayne96.github.io/Dungeon-Master/** (one-time setup: repository Settings > Pages > Source: "GitHub Actions"). The link plays on one device with the scripted DM, and holds your heroes and Library. Tables with the TV and phones, Claude as DM, the narration voice and campaign uploads need the game server on your computer (below), because a secure web page cannot talk to a plain `http://` address on your home network.
+Everything runs from **https://zayne96.github.io/Dungeon-Master/** (rebuilt on every push to `main`):
+
+- **Play with the TV and phones**: on the computer connected to the TV, open the link, go to **Play**, choose **This device, phones join** and open the board. Phones scan the code on the screen (or open the link and type the room code); they get the phone controller automatically. The computer runs the game, so keep that page open while you play. Phones connect to it directly; a free public broker (PeerJS) only introduces them.
+- **Your own campaigns**: under **Play** or in the **Library**, pick a PDF, Markdown or text adventure. It is read on that device and never uploaded.
+- The link uses the scripted Dungeon Master. Claude, the Kokoro voice, turn reminders and async play while the host is closed need the game server below.
 
 ## Playing at home (TV + phones)
 

@@ -1,7 +1,8 @@
 /**
- * Game tables in the browser. A table is either local (this device plays the
- * scripted DM, fully offline) or remote (a game server holds the log and runs
- * the AI Dungeon Master; this device sends actions and listens for events).
+ * Game tables in the browser. A table is local (this device plays the
+ * scripted DM, fully offline), hosted (the same, and phones connect to this
+ * device directly by room code), or remote (a game server, or a host device,
+ * holds the log; this device sends actions and listens for events).
  * Both expose the same small client interface to the UI.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -11,12 +12,14 @@ import {
   emptyCampaign,
   type CampaignState,
   type Character,
+  fixedFaces,
   type FaceSource,
   type GameEvent,
   type Ruleset,
 } from "@dnd/rules-engine";
 import { GameTable, MockDm, foldEvents, rollForRequest, type EventStore } from "@dnd/dm";
 import { createPersistedStore } from "./persist";
+import { PEER, PeerHost, PeerLink, askHost, newRoomCode } from "./p2p";
 import { playDice, recordingFaces } from "./dice-theatre";
 import { characterStore, newId, packStore, settingsStore } from "./stores";
 import { defaultRuleset } from "@dnd/content";
@@ -25,9 +28,9 @@ export interface TableMeta {
   id: string;
   name: string;
   createdAt: string;
-  mode: "local" | "remote";
+  mode: "local" | "host" | "remote";
   heroIds: string[];
-  /** Remote tables: server origin and room code. */
+  /** Remote tables: server origin (or PEER for a host device) and room code. */
   server?: string;
   remoteId?: string;
   code?: string;
@@ -119,10 +122,10 @@ function heroesFor(meta: TableMeta): Character[] {
 }
 
 export class LocalClient extends BaseClient {
-  private table: GameTable;
+  protected table: GameTable;
   constructor(
-    private meta: TableMeta,
-    private rules: Ruleset,
+    protected meta: TableMeta,
+    protected rules: Ruleset,
   ) {
     super();
     this.table = new GameTable({
@@ -130,17 +133,21 @@ export class LocalClient extends BaseClient {
       rules,
       provider: new MockDm(),
       store: new LocalStore(eventsKey(meta.id)),
-      sheets: () => heroesFor(meta).map((h) => deriveSheet(h, rules)),
+      sheets: () => this.heroes().map((h) => deriveSheet(h, rules)),
       book: () => (meta.bookId ? bookFor(meta.bookId) : undefined),
     });
     this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));
-    this.set({ roster: heroesFor(meta) });
+    this.set({ roster: this.heroes() });
     void this.table.load().then(() => {
       this.set({ events: this.table.events, state: this.table.state });
       return this.dm();
     });
   }
-  private async dm() {
+  /** Everyone this device runs the table for. */
+  protected heroes(): Character[] {
+    return heroesFor(this.meta);
+  }
+  protected async dm() {
     this.set({ thinking: true });
     // A short beat so narration lands like a reply, not a reflex.
     await new Promise((r) => setTimeout(r, 700));
@@ -157,7 +164,7 @@ export class LocalClient extends BaseClient {
   }
   async roll(requestId: string) {
     const p = this.table.state.pendingChecks[requestId];
-    const hero = heroesFor(this.meta).find((h) => h.id === p?.characterId);
+    const hero = this.heroes().find((h) => h.id === p?.characterId);
     if (!p || !hero) return;
     const rec = recordingFaces();
     const e = rollForRequest(
@@ -181,8 +188,164 @@ export class LocalClient extends BaseClient {
   }
 }
 
+const guestsKey = (id: string) => `dd.table.${id}.guests`;
+function loadGuests(id: string): Character[] {
+  try {
+    return JSON.parse(localStorage.getItem(guestsKey(id)) ?? "[]") as Character[];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A table this device hosts for phones: the game runs here, as on a local
+ * table, and phones that join with the room code play their heroes through it.
+ * It lasts while this page is open.
+ */
+export class HostClient extends LocalClient {
+  private host: PeerHost;
+  private sent = 0;
+  constructor(meta: TableMeta, rules: Ruleset) {
+    super(meta, rules);
+    this.sent = this.table.events.length;
+    this.host = new PeerHost(
+      meta.code!,
+      (path, body) => this.answer(path, body),
+      () => ({
+        type: "snapshot",
+        events: this.table.events,
+        busy: this.snap.thinking,
+        meta: { heroes: this.heroes() },
+      }),
+    );
+    this.host.onStatus = (st) =>
+      this.set({
+        connected: st === "open" || st === "starting",
+        error:
+          st === "taken"
+            ? "Another table is using this room code. Start a new table to get a fresh code."
+            : st === "offline"
+              ? "Phones can't reach this table right now (no internet?). Retrying…"
+              : null,
+      });
+    this.host.onStatus(this.host.status);
+    this.table.subscribe(() => {
+      const events = this.table.events;
+      if (events.length < this.sent) this.host.broadcast(this.hello());
+      else if (events.length > this.sent)
+        this.host.broadcast({ type: "events", events: events.slice(this.sent) });
+      this.sent = events.length;
+    });
+  }
+  private hello() {
+    return {
+      type: "snapshot",
+      events: this.table.events,
+      busy: this.snap.thinking,
+      meta: { heroes: this.heroes() },
+    };
+  }
+  protected override heroes(): Character[] {
+    const mine = heroesFor(this.meta);
+    const guests = loadGuests(this.meta.id).filter((g) => !mine.some((m) => m.id === g.id));
+    return [...mine, ...guests];
+  }
+  protected override async dm() {
+    this.host?.broadcast({ type: "dm", thinking: true });
+    await super.dm();
+    this.host?.broadcast({ type: "dm", thinking: false });
+  }
+  private async answer(path: string, body: unknown): Promise<unknown> {
+    const b = (body ?? {}) as Record<string, unknown>;
+    const state = this.table.state;
+    switch (path) {
+      case "info":
+        return {
+          id: this.meta.id,
+          name: this.meta.name,
+          code: this.meta.code,
+          heroes: this.heroes().map((h) => ({ id: h.id, name: h.name })),
+        };
+      case "heroes": {
+        const c = b.character as Character;
+        if (!c?.id || !c.name) throw new Error("No hero sent");
+        const sheet = deriveSheet(c, this.rules); // throws on an unknown race or class
+        const guests = loadGuests(this.meta.id).filter((g) => g.id !== c.id);
+        localStorage.setItem(guestsKey(this.meta.id), JSON.stringify([...guests, c]));
+        this.set({ roster: this.heroes() });
+        this.host.broadcast({ type: "meta", meta: { heroes: this.heroes() } });
+        if (!state.party[c.id])
+          await this.table.append([
+            {
+              type: "party.joined",
+              actor: "system",
+              characterId: c.id,
+              name: c.name,
+              maxHp: sheet.maxHp,
+              ac: sheet.armorClass.value,
+              level: c.level,
+              passivePerception: sheet.passivePerception,
+            },
+          ]);
+        return { ok: true };
+      }
+      case "say": {
+        const id = String(b.characterId ?? "");
+        if (!state.party[id]) throw new Error("That hero is not at this table");
+        await this.table.append([
+          {
+            type: "player.said",
+            actor: id,
+            characterId: id,
+            text: String(b.text ?? "").slice(0, 4000),
+            via: b.via === "voice" ? "voice" : "text",
+          },
+        ]);
+        void this.dm();
+        return { ok: true };
+      }
+      case "roll": {
+        const requestId = String(b.requestId ?? "");
+        const p = state.pendingChecks[requestId];
+        if (!p) throw new Error("That roll is no longer awaited");
+        const hero = this.heroes().find((h) => h.id === p.characterId);
+        if (!hero) throw new Error("Unknown hero");
+        const faces = Array.isArray(b.faces) ? (b.faces as number[]).slice(0, 20) : [];
+        const e = rollForRequest(
+          state,
+          requestId,
+          deriveSheet(hero, this.rules),
+          faces.length ? fixedFaces(...faces) : Math.random,
+        );
+        if (e.length) await this.table.append(e);
+        void this.dm();
+        return { ok: true };
+      }
+      case "undo":
+        await this.table.undo(String(b.eventId ?? ""));
+        return { ok: true };
+      case "move": {
+        const id = String(b.id ?? "");
+        if (!state.party[id]) throw new Error("Only heroes move from here");
+        const revealed = Array.isArray(b.revealed) ? (b.revealed as [number, number][]) : [];
+        await this.move(id, Number(b.x), Number(b.y), revealed);
+        return { ok: true };
+      }
+      case "dm":
+        void this.dm();
+        return { ok: true };
+      default:
+        throw new Error(`Unknown request: ${path}`);
+    }
+  }
+  override close() {
+    this.host.close();
+  }
+}
+
 export class RemoteClient extends BaseClient {
   private ws: WebSocket | null = null;
+  private link: PeerLink | null = null;
   private closed = false;
   private retry = 0;
   constructor(
@@ -195,7 +358,40 @@ export class RemoteClient extends BaseClient {
   private get base() {
     return `${this.meta.server}/api/campaigns/${this.meta.remoteId}`;
   }
+  private onMessage(
+    msg:
+      | { type: "snapshot"; events: GameEvent[]; busy: boolean; meta: { heroes: Character[] } }
+      | { type: "meta"; meta: { heroes: Character[] } }
+      | { type: "events"; events: GameEvent[] }
+      | { type: "dm"; thinking: boolean }
+      | { type: "error"; message: string },
+  ) {
+    if (msg.type === "snapshot")
+      this.set({
+        events: msg.events,
+        state: foldEvents(msg.events, this.meta.id),
+        thinking: msg.busy,
+        roster: msg.meta.heroes,
+      });
+    else if (msg.type === "meta") this.set({ roster: msg.meta.heroes });
+    else if (msg.type === "events") {
+      const events = [...this.snap.events, ...msg.events];
+      const state = msg.events.some((e) => e.type === "event.undone")
+        ? foldEvents(events, this.meta.id)
+        : msg.events.reduce(applyCampaignEvent, this.snap.state);
+      this.set({ events, state });
+    } else if (msg.type === "dm") this.set({ thinking: msg.thinking });
+    else if (msg.type === "error") this.set({ error: msg.message });
+  }
   private connect() {
+    if (this.meta.server === PEER) {
+      this.link = new PeerLink(this.meta.code!, {
+        open: () => this.set({ connected: true, error: null }),
+        close: () => this.set({ connected: false }),
+        message: (m) => this.onMessage(m as Parameters<RemoteClient["onMessage"]>[0]),
+      });
+      return;
+    }
     const url = `${this.meta.server!.replace(/^http/, "ws")}/ws?campaign=${this.meta.remoteId}`;
     const ws = new WebSocket(url);
     this.ws = ws;
@@ -203,30 +399,7 @@ export class RemoteClient extends BaseClient {
       this.retry = 0;
       this.set({ connected: true, error: null });
     };
-    ws.onmessage = (m) => {
-      const msg = JSON.parse(String(m.data)) as
-        | { type: "snapshot"; events: GameEvent[]; busy: boolean; meta: { heroes: Character[] } }
-        | { type: "meta"; meta: { heroes: Character[] } }
-        | { type: "events"; events: GameEvent[] }
-        | { type: "dm"; thinking: boolean }
-        | { type: "error"; message: string };
-      if (msg.type === "snapshot")
-        this.set({
-          events: msg.events,
-          state: foldEvents(msg.events, this.meta.id),
-          thinking: msg.busy,
-          roster: msg.meta.heroes,
-        });
-      else if (msg.type === "meta") this.set({ roster: msg.meta.heroes });
-      else if (msg.type === "events") {
-        const events = [...this.snap.events, ...msg.events];
-        const state = msg.events.some((e) => e.type === "event.undone")
-          ? foldEvents(events, this.meta.id)
-          : msg.events.reduce(applyCampaignEvent, this.snap.state);
-        this.set({ events, state });
-      } else if (msg.type === "dm") this.set({ thinking: msg.thinking });
-      else if (msg.type === "error") this.set({ error: msg.message });
-    };
+    ws.onmessage = (m) => this.onMessage(JSON.parse(String(m.data)));
     ws.onclose = () => {
       if (this.closed) return;
       this.set({ connected: false });
@@ -235,6 +408,14 @@ export class RemoteClient extends BaseClient {
     };
   }
   private async post(path: string, body: unknown) {
+    if (this.link) {
+      try {
+        await this.link.request(path, body);
+      } catch (e) {
+        this.set({ error: (e as Error).message });
+      }
+      return;
+    }
     const res = await fetch(`${this.base}/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -267,6 +448,7 @@ export class RemoteClient extends BaseClient {
   override close() {
     this.closed = true;
     this.ws?.close();
+    this.link?.close();
   }
 }
 
@@ -276,7 +458,9 @@ export function useTableClient(meta: TableMeta | undefined, rules: Ruleset): Tab
       meta
         ? meta.mode === "remote"
           ? new RemoteClient(meta, rules)
-          : new LocalClient(meta, rules)
+          : meta.mode === "host"
+            ? new HostClient(meta, rules)
+            : new LocalClient(meta, rules)
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [meta?.id, rules],
@@ -375,7 +559,7 @@ export async function createTable(opts: {
     ...(opts.bookId ? { bookId: opts.bookId } : {}),
   };
   let meta: TableMeta;
-  if (opts.server) {
+  if (opts.server && opts.server !== PEER) {
     const res = await fetch(`${opts.server}/api/campaigns`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -394,7 +578,10 @@ export async function createTable(opts: {
     const { id, code } = (await res.json()) as { id: string; code: string };
     meta = { ...base, id: newId("table"), mode: "remote", server: opts.server, remoteId: id, code };
   } else {
-    meta = { ...base, id: newId("table"), mode: "local" };
+    meta =
+      opts.server === PEER
+        ? { ...base, id: newId("table"), mode: "host", code: newRoomCode() }
+        : { ...base, id: newId("table"), mode: "local" };
     const store = new LocalStore(eventsKey(meta.id));
     const stamp = (e: object, i: number) =>
       ({ ...e, id: `${meta.id}-boot-${i}`, at: base.createdAt }) as GameEvent;
@@ -435,6 +622,7 @@ export function setController(id: string, on: boolean) {
 export function deleteTable(id: string) {
   tableStore.set((all) => all.filter((t) => t.id !== id));
   localStorage.removeItem(eventsKey(id));
+  localStorage.removeItem(guestsKey(id));
 }
 
 export interface RemoteTableInfo {
@@ -446,6 +634,7 @@ export interface RemoteTableInfo {
 
 /** Looks up a room code on the game server. */
 export async function lookupCode(server: string, code: string): Promise<RemoteTableInfo> {
+  if (server === PEER) return askHost<RemoteTableInfo>(code.trim().toUpperCase(), "info");
   const res = await fetch(`${server}/api/join/${encodeURIComponent(code.trim().toUpperCase())}`);
   if (!res.ok)
     throw new Error(
@@ -467,6 +656,10 @@ export async function joinTable(
   heroes: Character[],
 ): Promise<TableMeta> {
   for (const h of heroes) {
+    if (server === PEER) {
+      await askHost(info.code, "heroes", { character: h });
+      continue;
+    }
     const res = await fetch(`${server}/api/campaigns/${info.id}/heroes`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -516,7 +709,7 @@ export function spectatorMeta(server: string, info: RemoteTableInfo): TableMeta 
  * the room. A server reached as "localhost" is swapped for its network address.
  */
 export function useJoinUrl(meta: TableMeta | undefined): string | null {
-  const server = meta?.server;
+  const server = meta?.mode === "host" ? null : meta?.server;
   const [origin, setOrigin] = useState<string | null>(null);
   useEffect(() => {
     if (!server) return;
@@ -533,5 +726,7 @@ export function useJoinUrl(meta: TableMeta | undefined): string | null {
       live = false;
     };
   }, [server]);
+  if (meta?.mode === "host" && meta.code)
+    return `${location.origin}${location.pathname}#/join/${meta.code}`;
   return origin && meta?.code ? `${origin}/#/join/${meta.code}` : null;
 }

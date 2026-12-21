@@ -114,3 +114,12 @@ Lux asked for scenes to be generated procedurally from an uploaded campaign. Dec
 - **Same map every time**: a book scene's seed comes from the book id and the scene title, and the plan is stored in the `scene.set` event, so every screen regenerates the identical map and a reopened table looks the same.
 - **Placement**: grand pieces (altar, throne, statue) go where the foes wait; other features and the first pool of water go near where the party arrives, so the place matches its description in the first view.
 - **Upload** (`POST /api/books/import`, raw file body, up to 80 MB): runs as a job the app polls (`GET /api/books/import/:id`), because Claude's outline of a long book takes minutes. The file is read in a temp folder and deleted; only the book JSON is kept in `data/books/` (git-ignored). Only the game server takes uploads; one-device play still imports a pack in the Library.
+
+### 2026-12-21: One link: the TV's computer hosts, phones connect directly
+
+Lux wants everything on the GitHub Pages link, with phones switching to the phone layout, and chose (decision card) "TV hosts, phones connect directly" over a paid hosted server.
+
+- The computer on the TV runs the table in its browser (`HostClient` in `apps/web/src/state/tables.ts`: the local game plus guests who joined). Phones connect over WebRTC data channels (`state/p2p.ts`, PeerJS). The host answers the same requests as the game server (info, heroes, say, roll, move, undo, dm) and pushes the same messages as its WebSocket, so phones reuse `RemoteClient` with `server: "peer"`.
+- Room codes name the host on the broker (`dnd-digital-table-CODE`). The public PeerJS broker only does the introduction; a private broker can be set with `localStorage["dd.peerServer"]`. No TURN server, so a phone on a strict mobile network may fail to connect; the same Wi-Fi works.
+- Limits: the host page must stay open (no async turns while it is closed), no push reminders, scripted DM only on the link. The self-hosted game server keeps all of those.
+- Books are read in the browser (`@dnd/content` `book-text.ts`, shared with the server importer; `pdfjs-dist` lazy-loaded).

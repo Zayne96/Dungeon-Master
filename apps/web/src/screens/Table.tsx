@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PEER } from "../state/p2p";
 import { AnimatePresence, motion } from "motion/react";
 import { generateMap } from "@dnd/mapgen";
 import { Board3D as Board } from "../components/board3d/Board3D";
@@ -336,7 +337,7 @@ export function Table({ id }: { id: string }) {
         browserNarrator.speak(e.text, {
           ...(e.mood ? { mood: e.mood } : {}),
           voice: settings.voice,
-          server: settings.serverVoice ? meta?.server : undefined,
+          server: settings.serverVoice && meta?.server !== PEER ? meta?.server : undefined,
           storyVoice: settings.storyVoice,
           deviceKokoro: settings.deviceKokoro,
         });
@@ -355,7 +356,7 @@ export function Table({ id }: { id: string }) {
 
   useAmbience(
     s.scene?.ambience,
-    settings.ambience && meta?.mode === "local",
+    settings.ambience && meta?.mode !== "remote",
     settings.ambienceVolume,
   );
   const sceneMap = s.scene?.map;
@@ -516,7 +517,7 @@ export function Table({ id }: { id: string }) {
                 📺 TV view
               </a>
             )}
-            {meta.mode === "remote" && <ReminderToggle meta={meta} />}
+            {meta.mode === "remote" && meta.server !== PEER && <ReminderToggle meta={meta} />}
             {!snap.connected && <span className="tag red">Reconnecting…</span>}
             {!controller && (
               <button
@@ -811,9 +812,11 @@ function Invite({ meta }: { meta: TableMeta }) {
 
 export function ReminderToggle({ meta }: { meta: TableMeta }) {
   const [on, setOn] = useState(() => isSubscribed(meta));
+  // Reminders come from a game server; a table hosted on a device has none.
+  const noServer = meta.server === PEER;
   const [note, setNote] = useState<string | null>(null);
   const support = pushSupport();
-  if (support === "unsupported") return null;
+  if (support === "unsupported" || noServer) return null;
   return (
     <>
       <button

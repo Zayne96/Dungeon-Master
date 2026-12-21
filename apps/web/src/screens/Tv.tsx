@@ -29,26 +29,37 @@ import {
   type TableMeta,
 } from "../state/tables";
 import { Captions } from "../components/Captions";
+import { PEER } from "../state/p2p";
 import { useAmbience } from "../state/ambience";
 import { browserNarrator } from "../state/voice";
 
-/** A saved table on this device, or a room code on the game server. */
+/** A saved table on this device, or a room code on the game server or a host device. */
 function useTvMeta(key: string): { meta?: TableMeta; error?: string } {
-  const local = tableStore.use().find((t) => t.id === key);
+  const local = tableStore
+    .use()
+    .find((t) => t.id === key || (t.mode === "host" && t.code === key.toUpperCase()));
   const server = useGameServer();
   const [remote, setRemote] = useState<{ meta?: TableMeta; error?: string }>({});
   useEffect(() => {
-    if (local || !server.url) return;
+    if (local || !server.checked) return;
     let live = true;
-    lookupCode(server.url, key)
-      .then((info) => live && setRemote({ meta: spectatorMeta(server.url!, info) }))
-      .catch((e: Error) => live && setRemote({ error: e.message }));
+    (async () => {
+      for (const where of [server.url, PEER].filter((x): x is string => Boolean(x))) {
+        try {
+          const info = await lookupCode(where, key);
+          if (live) setRemote({ meta: spectatorMeta(where, info) });
+          return;
+        } catch {
+          /* try the next */
+        }
+      }
+      if (live) setRemote({ error: "No table with that code" });
+    })();
     return () => {
       live = false;
     };
-  }, [local, server.url, key]);
+  }, [local, server.checked, server.url, key]);
   if (local) return { meta: local };
-  if (server.checked && !server.url) return { error: "No game server found for that room code." };
   return remote;
 }
 
@@ -123,7 +134,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
         browserNarrator.speak(e.text, {
           ...(e.mood ? { mood: e.mood } : {}),
           voice: settings.voice,
-          server: settings.serverVoice ? meta?.server : undefined,
+          server: settings.serverVoice && meta?.server !== PEER ? meta?.server : undefined,
           storyVoice: settings.storyVoice,
           deviceKokoro: settings.deviceKokoro,
         });

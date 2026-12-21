@@ -16,6 +16,7 @@ import {
   useGameServer,
   type RemoteTableInfo,
 } from "../state/tables";
+import { PEER } from "../state/p2p";
 
 export function Join({ code: initial }: { code: string }) {
   const server = useGameServer();
@@ -26,36 +27,50 @@ export function Join({ code: initial }: { code: string }) {
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  /** Where the table lives: the game server, or a host device (PEER). */
+  const [via, setVia] = useState<string | null>(null);
+  const [looking, setLooking] = useState(false);
 
   useEffect(() => {
     setInfo(null);
     setError(null);
-    if (!server.url || code.length !== 4) return;
+    setVia(null);
+    if (!server.checked || code.length !== 4) return;
     let live = true;
-    lookupCode(server.url, code)
-      .then((i) => {
-        if (!live) return;
-        const seat = seatFor(server.url!, i.id);
-        // Already seated here: straight back to the table.
-        if (seat) return navigate({ name: "table", id: seat.id });
-        setInfo(i);
-      })
-      .catch((e: Error) => live && setError(e.message));
+    setLooking(true);
+    (async () => {
+      // The game server first, when there is one; then a host device with that code.
+      for (const where of [server.url, PEER].filter((x): x is string => Boolean(x))) {
+        try {
+          const i = await lookupCode(where, code);
+          if (!live) return;
+          const seat = seatFor(where, i.id);
+          // Already seated here: straight back to the table.
+          if (seat) return navigate({ name: "table", id: seat.id });
+          setVia(where);
+          setInfo(i);
+          return;
+        } catch {
+          /* not there: try the next */
+        }
+      }
+      if (live) setError("No table with that code. Is the host's page still open on the TV?");
+    })().finally(() => live && setLooking(false));
     return () => {
       live = false;
     };
-  }, [server.url, code]);
+  }, [server.checked, server.url, code]);
 
   const playable = heroes.filter((h) => isPlayable(h, ruleset));
   const seated = info?.heroes.map((h) => h.id) ?? [];
 
   async function sit() {
-    if (!server.url || !info) return;
+    if (!via || !info) return;
     setBusy(true);
     setError(null);
     try {
       const meta = await joinTable(
-        server.url,
+        via,
         info,
         playable.filter((h) => chosen.includes(h.id)),
       );
@@ -75,12 +90,7 @@ export function Join({ code: initial }: { code: string }) {
       <Divider />
       {!server.checked ? (
         <p className="flavour" style={{ textAlign: "center" }}>
-          Looking for the game server…
-        </p>
-      ) : !server.url ? (
-        <p className="flavour" style={{ textAlign: "center" }}>
-          There is no game server here. Open the address shown on the TV, or set the server's
-          address in the <a href={href({ name: "library" })}>Library</a>.
+          Looking for the table…
         </p>
       ) : (
         <div style={{ display: "grid", gap: "1.2rem" }}>
@@ -96,6 +106,11 @@ export function Join({ code: initial }: { code: string }) {
               onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
             />
           </div>
+          {looking && (
+            <p className="flavour" style={{ textAlign: "center", margin: 0 }}>
+              Finding the table…
+            </p>
+          )}
           {error && (
             <p className="tag red" style={{ justifySelf: "center" }}>
               {error}
