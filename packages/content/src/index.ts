@@ -1,6 +1,7 @@
 export * from "./schema.js";
 export * from "./registry.js";
 export * from "./campaign.js";
+export * from "./book-text.js";
 export { srdPack, SRD_ATTRIBUTION } from "./packs/srd.js";
 export { originalsPack } from "./packs/originals.js";
 export { openAdventuresPack } from "./packs/open-adventures.js";

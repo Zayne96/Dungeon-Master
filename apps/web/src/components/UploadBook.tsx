@@ -1,4 +1,7 @@
 import { useRef, useState } from "react";
+import { parsePack } from "@dnd/content";
+import { readBookFile } from "../state/book-file";
+import { packStore } from "../state/stores";
 
 interface Job {
   id: string;
@@ -19,7 +22,8 @@ export function UploadBook({
   claude,
   onDone,
 }: {
-  serverUrl: string;
+  /** The game server to send the book to; without one it is read on this device. */
+  serverUrl: string | null;
   /** Whether Claude outlines the book (the server has an API key). */
   claude: boolean;
   onDone: (bookId: string, title: string) => void;
@@ -29,11 +33,24 @@ export function UploadBook({
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  async function readHere(file: File) {
+    const book = await readBookFile(file, setStatus);
+    const r = parsePack(book.pack);
+    if (!r.ok) throw new Error(r.issues.map((i) => i.message).join("; "));
+    packStore.set((all) => [...all.filter((p) => p.id !== r.pack.id), r.pack]);
+    const id = r.pack.campaigns?.[0]?.id ?? "";
+    setStatus(
+      `${book.title} is ready: ${book.chapters} ${book.chapters === 1 ? "chapter" : "chapters"}, ${book.scenes} ${book.scenes === 1 ? "scene" : "scenes"}, each with its own map.`,
+    );
+    onDone(id, book.title);
+  }
+
   async function upload(file: File) {
     setBusy(true);
     setFailed(false);
-    setStatus(`Sending ${file.name}…`);
+    setStatus(serverUrl ? `Sending ${file.name}…` : `Reading ${file.name}…`);
     try {
+      if (!serverUrl) return await readHere(file);
       const res = await fetch(`${serverUrl}/api/books/import`, {
         method: "POST",
         headers: { "x-filename": encodeURIComponent(file.name) },
@@ -83,11 +100,13 @@ export function UploadBook({
       </button>
       <p className={failed ? "upload-book-note error" : "upload-book-note muted"}>
         {status ??
-          `A PDF, Markdown or text file of an adventure you own. It stays on the server's computer. ${
-            claude
-              ? "Claude reads it into chapters and scenes, and plans a map for each place."
-              : "Chapters and scenes come from its headings, and each map from the words of its scene. Add an API key for a richer reading."
-          }`}
+          (serverUrl
+            ? `A PDF, Markdown or text file of an adventure you own. It stays on the server's computer. ${
+                claude
+                  ? "Claude reads it into chapters and scenes, and plans a map for each place."
+                  : "Chapters and scenes come from its headings, and each map from the words of its scene. Add an API key for a richer reading."
+              }`
+            : "A PDF, Markdown or text file of an adventure you own. It is read on this device and kept here: chapters and scenes come from its headings, and each scene's map from its words.")}
       </p>
     </div>
   );
