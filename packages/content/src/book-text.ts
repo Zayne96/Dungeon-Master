@@ -27,13 +27,59 @@ export function bookTitle(text: string): string | undefined {
   return tops.length === 1 ? tops[0]![1]!.trim().slice(0, 200) : undefined;
 }
 
+/** Headings of pages that are about the book rather than part of the adventure. */
+const FRONT_TITLE =
+  /^(credits?|contents|table of contents|legal|licen[cs]e|copyright|acknowledge?ments?|dedication|about the authors?|open game licen[cs]e|ogl|special thanks|thanks|playtest(ers|ing)?|index|colophon|other books|also available)\b/i;
+
+const CREDIT_WORDS =
+  /\b(written by|designed by|game design|lead designer|developed by|edited by|editors?|editing|proofread\w*|art direction|art director|cover art(ist)?|art by|interior art|illustrat(ed by|ions? by|ors?)|cartograph(y|er|ers)|maps? by|layout|graphic design|producer|playtest\w*|copyright|all rights reserved|trademarks? of|wizards of the coast|open game licen[cs]e|creative commons|isbn|published by|printed in|special thanks|credits)\b|©/gi;
+
+/** How much a stretch of text reads like credits, legal notices or a contents list. */
+function frontMatterHits(text: string): number {
+  const credit = (text.match(CREDIT_WORDS) ?? []).length;
+  // Contents lines: "The Crypt ........ 12" or a title ending in a page number.
+  const contents = (text.match(/(\.{3,}|\s{2,}|\t)\d{1,3}\s*$/gm) ?? []).length;
+  return credit + contents;
+}
+
+/** True for a paragraph of credits, legal text or contents rather than story. */
+export function isFrontMatter(text: string, title = ""): boolean {
+  if (FRONT_TITLE.test(title.trim())) return true;
+  const hits = frontMatterHits(text);
+  if (hits === 0) return false;
+  const perK = (hits * 1000) / Math.max(200, text.length);
+  return hits >= 2 && perK >= 2.5;
+}
+
+/** The text with its credit, legal and contents paragraphs (and their headings) taken out. */
+function withoutFrontMatter(text: string): string {
+  const paras = text.split(/\n\s*\n/);
+  const out: string[] = [];
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i]!;
+    const head = p
+      .trim()
+      .split("\n")[0]!
+      .replace(/^#+\s*/, "");
+    // A short "Credits" heading takes the paragraph after it with it.
+    if (p.trim().length < 60 && FRONT_TITLE.test(head)) {
+      i++;
+      continue;
+    }
+    if (!isFrontMatter(p)) out.push(p);
+  }
+  return out.join("\n\n").trim();
+}
+
 /** Chapters from headings: Markdown `#`/`##`, or lines like "Chapter 3: The Crypt". */
 export function splitByHeadings(text: string): { title: string; text: string }[] {
   const lines = text.split(/\r?\n/);
   const marks: { at: number; title: string }[] = [];
   lines.forEach((l, i) => {
     const m = HEADING.exec(l.trim());
-    if (m) marks.push({ at: i, title: (m[1] ?? `${l.trim()}`).trim() || l.trim() });
+    // A contents entry ("Chapter 2: The Crypt ........ 9") is not where a chapter starts.
+    if (m && !/(\.{3,}|…)\s*\d{1,4}\s*$/.test(l))
+      marks.push({ at: i, title: (m[1] ?? `${l.trim()}`).trim() || l.trim() });
   });
   // Prefer "Chapter" lines when the book has them; a Markdown file uses its top headings.
   const bare = (at: number) => lines[at]!.trim().replace(/^#+\s*/, "");
@@ -58,8 +104,15 @@ export function splitByHeadings(text: string): { title: string; text: string }[]
       .trim();
     out.push({ title: m.title.replace(/^#+\s*/, "").slice(0, 200), text: body });
   });
-  if (intro.length > 400) out.unshift({ title: "Introduction", text: intro });
-  return out.filter((c) => c.text.length > 0).slice(0, 40);
+  // Text before the first chapter is often credits and contents: keep only the story in it.
+  const story = withoutFrontMatter(intro);
+  if (story.length > 400) out.unshift({ title: "Introduction", text: story });
+  // Drop credit, legal and contents pages, and cut such paragraphs out of the story's chapters.
+  const kept = out
+    .filter((c) => !FRONT_TITLE.test(c.title))
+    .map((c) => ({ ...c, text: withoutFrontMatter(c.text) }))
+    .filter((c) => c.text.replace(/^.*$/m, "").trim().length > 0);
+  return (kept.length ? kept : [{ title: "The adventure", text: text.trim() }]).slice(0, 40);
 }
 
 /** Cuts the book's text at each chapter's first line, found by a loose match. */
@@ -104,7 +157,7 @@ export function bookFromHeadings(title: string, text: string, id?: string): Camp
           .replace(/\s+/g, " ")
           .trim(),
       )
-      .find((p) => p.length > 60)
+      .find((p) => p.length > 60 && !isFrontMatter(p))
       ?.slice(0, 600) ?? "";
   return campaignBookSchema.parse({
     id: id ?? slugify(title),
@@ -142,7 +195,13 @@ export function scenesFromText(
       const body = rest.join(" ").replace(/\s+/g, " ").trim();
       return { heading, body };
     })
-    .filter((p) => p.heading && p.heading.length <= 80 && p.body.length > 80)
+    .filter(
+      (p) =>
+        p.heading &&
+        p.heading.length <= 80 &&
+        p.body.length > 80 &&
+        !isFrontMatter(p.body, p.heading),
+    )
     .slice(0, 20);
   const raw = subs.length >= 2 ? subs : [{ heading: title, body: summary || text.slice(0, 600) }];
   return raw.map((p) => {
