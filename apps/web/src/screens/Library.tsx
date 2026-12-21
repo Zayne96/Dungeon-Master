@@ -5,6 +5,7 @@ import { Frame, Divider } from "../components/Frame";
 import { packStore, settingsStore, useRuleset } from "../state/stores";
 import { browserNarrator, useVoices } from "../state/voice";
 import { useGameServer } from "../state/tables";
+import { isBookFile, readBookFile } from "../state/book-file";
 
 export function Library() {
   const packs = packStore.use();
@@ -19,11 +20,21 @@ export function Library() {
 
   const importFiles = async (files: FileList | null) => {
     if (!files?.length) return;
+    const oneBook = files.length === 1 && isBookFile(files[0]!.name);
     const allIssues: PackIssue[] = [];
     let added = 0;
     for (const f of Array.from(files)) {
       try {
-        const r = parsePack(JSON.parse(await f.text()));
+        let raw: unknown;
+        if (isBookFile(f.name)) {
+          setMessage(`Reading ${f.name}…`);
+          const book = await readBookFile(f, setMessage);
+          raw = book.pack;
+          setMessage(
+            `${book.title}: ${book.chapters} chapters, ${book.scenes} scenes, each with its own map.`,
+          );
+        } else raw = JSON.parse(await f.text());
+        const r = parsePack(raw);
         allIssues.push(...r.issues);
         if (r.ok) {
           packStore.set((all) => [...all.filter((p) => p.id !== r.pack.id), r.pack]);
@@ -33,14 +44,18 @@ export function Library() {
         allIssues.push({
           pack: f.name,
           severity: "error",
-          message: `Not valid JSON: ${(e as Error).message}`,
+          message: isBookFile(f.name)
+            ? (e as Error).message
+            : `Not valid JSON: ${(e as Error).message}`,
         });
       }
     }
     setImportIssues(allIssues);
-    setMessage(
+    setMessage((m) =>
       added
-        ? `${added} pack${added > 1 ? "s" : ""} bound into the library.`
+        ? oneBook
+          ? `${m ?? ""} Find it under Play, "Or play an adventure book".`.trim()
+          : `${added} pack${added > 1 ? "s" : ""} bound into the library.`
         : "Nothing was imported.",
     );
     if (fileRef.current) fileRef.current.value = "";
@@ -122,14 +137,14 @@ export function Library() {
           <input
             ref={fileRef}
             type="file"
-            accept="application/json,.json"
+            accept="application/json,.json,.pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain"
             multiple
             onChange={(e) => importFiles(e.target.files)}
             className="sr-only"
             id="pack-file"
           />
           <label htmlFor="pack-file" className="btn" style={{ cursor: "pointer" }}>
-            Import a pack (.json)
+            Import a campaign or pack
           </label>
           <a
             className="btn ghost on-parchment"

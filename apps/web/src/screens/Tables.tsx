@@ -254,7 +254,7 @@ export function Tables({ board = false }: { board?: boolean }) {
                 ))}
               </div>
             </div>
-            {(books.length > 0 || (where === "server" && server.url)) && (
+            {
               <div>
                 <div className="small-caps muted" style={{ marginBottom: 6 }}>
                   Or play an adventure book
@@ -285,9 +285,9 @@ export function Tables({ board = false }: { board?: boolean }) {
                     </button>
                   ))}
                 </div>
-                {where === "server" && server.url && (
+                {
                   <UploadBook
-                    serverUrl={server.url}
+                    serverUrl={where === "server" ? server.url : null}
                     claude={Boolean(server.dm?.startsWith("claude"))}
                     onDone={(id, title) => {
                       setBooksVersion((v) => v + 1);
@@ -296,14 +296,14 @@ export function Tables({ board = false }: { board?: boolean }) {
                       setJustUploaded(id);
                     }}
                   />
-                )}
+                }
                 {book?.credit && (
                   <p className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>
                     {book.credit}
                   </p>
                 )}
               </div>
-            )}
+            }
             <div className="field">
               <label htmlFor="t-name">Title</label>
               <input
