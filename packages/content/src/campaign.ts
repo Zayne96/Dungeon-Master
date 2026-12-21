@@ -22,8 +22,10 @@ export const sceneLayoutSchema = z.object({
 
 export const bookSceneSchema = z.object({
   title: z.string().min(1).max(200),
-  /** What the place is like and what happens here. */
+  /** What the place is like and what happens here: the DM's notes, not for reading out. */
   description: z.string().max(6000),
+  /** The book's own text to read to the players (boxed text), in order. */
+  readAloud: z.array(z.string().max(3000)).max(12).default([]),
   map: mapKind.optional(),
   /** What the map holds: size, water, light and the things that must be there. */
   layout: sceneLayoutSchema.optional(),

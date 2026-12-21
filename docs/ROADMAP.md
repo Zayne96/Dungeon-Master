@@ -70,4 +70,5 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 - 💡 Session zero: shared party creation and backstory hooks for the DM
 - 💡 Director's cut: a human DM edits the AI's draft before it is spoken
 - 💡 Auto-written in-character hero journals
+- ✅ Scanned books are read from their page images (in the browser) and turned into chapters, scenes, keyed areas, NPCs, encounters and read-aloud text
 - 💡 Importer: read maps and stat blocks from the book's pages, not just its text
