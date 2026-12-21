@@ -123,3 +123,9 @@ Lux wants everything on the GitHub Pages link, with phones switching to the phon
 - Room codes name the host on the broker (`dnd-digital-table-CODE`). The public PeerJS broker only does the introduction; a private broker can be set with `localStorage["dd.peerServer"]`. No TURN server, so a phone on a strict mobile network may fail to connect; the same Wi-Fi works.
 - Limits: the host page must stay open (no async turns while it is closed), no push reminders, scripted DM only on the link. The self-hosted game server keeps all of those.
 - Books are read in the browser (`@dnd/content` `book-text.ts`, shared with the server importer; `pdfjs-dist` lazy-loaded).
+
+### 2026-12-21: Saves in IndexedDB, a shared character closet, an app-like phone
+
+- **Heroes vanished** because localStorage (about 5 MB) filled with imported books and game logs, and saves failed quietly. Stores and table logs now live in IndexedDB (`state/idb.ts`, `persist.ts` hydrates before the first render; old localStorage saves move across), and the app asks the browser to keep its data (`navigator.storage.persist`).
+- **Character closet** (Lux: "like Baldur's Gate"): a hosted table's computer keeps every hero that sits at it or that a joining phone brings (`closet` request). The Join screen lists the whole closet, so any phone can play any hero; a picked hero is copied to that phone for its sheet. The Heroes page is now "Character closet".
+- **Phones**: under 760 px the app is a fixed screen (compact header, bottom tab bar, one inner panel that scrolls), with pinch and double-tap zoom blocked and inputs at 16 px so iOS does not zoom.

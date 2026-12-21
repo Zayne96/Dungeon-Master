@@ -174,7 +174,14 @@ export class PeerLink {
         if ((err as { type?: string }).type === "peer-unavailable") this.lost();
       });
     }
-    const conn = this.peer.connect(peerId(this.code), { reliable: true, serialization: "json" });
+    // No broker (offline, or blocked): try again shortly.
+    const conn = this.peer.open
+      ? this.peer.connect(peerId(this.code), { reliable: true, serialization: "json" })
+      : undefined;
+    if (!conn) {
+      this.peer.destroy();
+      return this.lost();
+    }
     this.conn = conn;
     conn.on("open", () => {
       this.retry = 0;

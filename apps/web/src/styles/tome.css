@@ -2080,3 +2080,156 @@ a.btn {
 .upload-book-note.error {
   color: var(--blood-bright);
 }
+
+/* ------------------------------------------------------------------ phones
+   On a phone the app is an app: a fixed screen with a compact header, a tab
+   bar at the bottom and one panel between that scrolls on its own. The page
+   itself never scrolls, bounces or zooms. */
+.tabbar {
+  display: none;
+}
+html,
+body {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+@media (max-width: 760px) {
+  html,
+  body {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html {
+    font-size: calc(16px * var(--text-scale));
+  }
+  #root {
+    height: 100dvh;
+  }
+  .shell {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .topbar {
+    position: static;
+    padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+    justify-content: center;
+  }
+  .topnav {
+    display: none;
+  }
+  .brand .display {
+    font-size: 1rem;
+  }
+  .page {
+    width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 12px 20px;
+    scrollbar-width: none;
+  }
+  .page::-webkit-scrollbar {
+    display: none;
+  }
+  .page * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tabbar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 6px 6px max(6px, env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(20, 12, 7, 0.96), #0c0705);
+    border-top: 1px solid rgba(201, 154, 59, 0.28);
+    z-index: 50;
+  }
+  .tabbar a {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 6px 0 4px;
+    color: var(--parchment-300, #b9a888);
+    text-decoration: none;
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    border-radius: 10px;
+    user-select: none;
+  }
+  .tabbar a[aria-current="page"] {
+    color: var(--gold-100);
+    background: rgba(201, 154, 59, 0.12);
+  }
+  .site-foot,
+  .dice-tray {
+    display: none !important;
+  }
+  /* Panels and cards sized for a hand, not a desk. */
+  .parchment.gilded {
+    padding: 16px 14px !important;
+  }
+  .card-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px;
+  }
+  .choice-card {
+    padding: 12px 14px;
+  }
+  h2.display {
+    font-size: 1.35rem;
+  }
+  .home-hero {
+    padding: 4px 0 0 !important;
+  }
+  .home-hero h1 svg {
+    width: min(300px, 80vw) !important;
+    height: auto;
+  }
+  .home-hero > p {
+    font-size: 0.95rem;
+    margin: 0 0 10px;
+  }
+  .mode-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  .mode-card {
+    padding: 12px 14px !important;
+    text-align: left;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 12px;
+    align-items: center;
+  }
+  .mode-card .mode-icon {
+    grid-row: span 2;
+    font-size: 1.6rem;
+  }
+  .mode-title {
+    font-size: 1.05rem;
+  }
+  .mode-text {
+    font-size: 0.85rem;
+  }
+  /* iOS zooms into any field under 16px: keep them at 16. */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  button,
+  a {
+    touch-action: manipulation;
+  }
+}

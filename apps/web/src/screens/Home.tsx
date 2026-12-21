@@ -13,7 +13,10 @@ export function Home() {
   const { ruleset } = useRuleset();
   return (
     <div style={{ display: "grid", gap: "2rem" }}>
-      <section style={{ textAlign: "center", padding: "clamp(1.5rem, 6vw, 4rem) 1rem 0" }}>
+      <section
+        className="home-hero"
+        style={{ textAlign: "center", padding: "clamp(1.5rem, 6vw, 4rem) 1rem 0" }}
+      >
         <motion.h1
           initial={{ opacity: 0, scale: 0.94, filter: "blur(6px)" }}
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
@@ -75,7 +78,7 @@ export function Home() {
 
       <Frame>
         <h2 className="display" style={{ color: "var(--ink)", textAlign: "center" }}>
-          Hall of Heroes
+          Character closet
         </h2>
         <Divider />
         {characters.length === 0 ? (

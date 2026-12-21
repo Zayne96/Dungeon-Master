@@ -9,7 +9,10 @@ import { Frame, Divider } from "../components/Frame";
 import { HeroPicker, isPlayable } from "../components/HeroPicker";
 import { characterStore, useRuleset } from "../state/stores";
 import { href, navigate } from "../state/router";
+import type { Character } from "@dnd/rules-engine";
+import { saveCharacter } from "../state/stores";
 import {
+  shareCloset,
   joinTable,
   lookupCode,
   seatFor,
@@ -30,6 +33,8 @@ export function Join({ code: initial }: { code: string }) {
   /** Where the table lives: the game server, or a host device (PEER). */
   const [via, setVia] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
+  /** Heroes in the host's closet that this phone does not have yet. */
+  const [closet, setCloset] = useState<Character[]>([]);
 
   useEffect(() => {
     setInfo(null);
@@ -49,6 +54,12 @@ export function Join({ code: initial }: { code: string }) {
           if (seat) return navigate({ name: "table", id: seat.id });
           setVia(where);
           setInfo(i);
+          if (where === PEER) {
+            // Put this phone's heroes in the host's closet, and see everyone else's.
+            const mine = characterStore.get().filter((h) => isPlayable(h, ruleset));
+            const all = await shareCloset(i, mine).catch(() => i.closet ?? []);
+            if (live) setCloset(all);
+          }
           return;
         } catch {
           /* not there: try the next */
@@ -61,7 +72,9 @@ export function Join({ code: initial }: { code: string }) {
     };
   }, [server.checked, server.url, code]);
 
-  const playable = heroes.filter((h) => isPlayable(h, ruleset));
+  const extra = closet.filter((c) => !heroes.some((h) => h.id === c.id));
+  const everyone = [...heroes, ...extra];
+  const playable = everyone.filter((h) => isPlayable(h, ruleset));
   const seated = info?.heroes.map((h) => h.id) ?? [];
 
   async function sit() {
@@ -69,6 +82,8 @@ export function Join({ code: initial }: { code: string }) {
     setBusy(true);
     setError(null);
     try {
+      // Heroes picked from the closet come to this phone too, for their sheets.
+      for (const h of extra) if (chosen.includes(h.id)) saveCharacter(h);
       const meta = await joinTable(
         via,
         info,
@@ -128,7 +143,7 @@ export function Join({ code: initial }: { code: string }) {
               )}
               {playable.length === 0 ? (
                 <p className="flavour" style={{ textAlign: "center" }}>
-                  You have no heroes on this device yet.{" "}
+                  There are no heroes in the closet yet.{" "}
                   <a href={href({ name: "create" })}>Forge one</a>, then come back to this page.
                 </p>
               ) : (
@@ -137,7 +152,7 @@ export function Join({ code: initial }: { code: string }) {
                     Who will you play?
                   </div>
                   <HeroPicker
-                    heroes={heroes}
+                    heroes={everyone}
                     ruleset={ruleset}
                     chosen={chosen}
                     onChange={setChosen}

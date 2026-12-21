@@ -12,11 +12,28 @@ import "@fontsource/homemade-apple/latin-400.css";
 import "./styles/tome.css";
 import { App } from "./App";
 import { registerServiceWorker } from "./state/push";
+import { hydrateStores } from "./state/persist";
+import { keepData } from "./state/idb";
 
 registerServiceWorker();
+keepData();
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// Like an app, not a web page: no pinch or double-tap zoom (iOS ignores the viewport's say).
+for (const type of ["gesturestart", "gesturechange", "gestureend"])
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if ((e as TouchEvent).touches.length > 1) e.preventDefault();
+  },
+  { passive: false },
+);
+
+// Saved heroes, books and settings are read before the first screen draws.
+void hydrateStores().finally(() =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );
