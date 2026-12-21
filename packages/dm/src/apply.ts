@@ -24,6 +24,7 @@ import {
   type Rng,
   type Ruleset,
 } from "@dnd/rules-engine";
+import { isEmptyPlan, normalizePlan, planScene, seedFrom } from "@dnd/mapgen";
 import type { DmInput } from "./context.js";
 import type { DmAction, DmTurn } from "./schema.js";
 
@@ -352,7 +353,7 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           actor: "dm",
           title: a.title,
           description: a.description,
-          ...(a.map !== "none" ? { map: { kind: a.map, seed: Math.floor(rng() * 2 ** 31) } } : {}),
+          ...(a.map !== "none" ? { map: sceneMap(a, input, rng) } : {}),
           ambience: a.ambience,
         });
         break;
@@ -380,3 +381,33 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
 
 /** Average of a dice expression, for UIs that preview damage. */
 export const averageOf = (dice: string) => diceStats(dice).average;
+
+/**
+ * The board for a new scene. A scene from the adventure book brings the
+ * book's layout and a seed from its name, so the same place looks the same
+ * whenever the party returns; otherwise the layout is read from the words.
+ */
+export function sceneMap(
+  a: Extract<DmAction, { type: "set_scene" }>,
+  input: DmInput,
+  rng: () => number,
+): { kind: string; seed: number; plan?: Record<string, unknown> } {
+  const norm = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const book = input.book;
+  const fromBook = book?.chapters
+    .flatMap((c) => c.scenes)
+    .find((sc) => norm(sc.title) === norm(a.title));
+  const read = planScene(`${a.title}. ${a.description}. ${fromBook?.description ?? ""}`);
+  const plan = {
+    ...read.plan,
+    ...normalizePlan(fromBook?.layout),
+    ...normalizePlan(a.layout),
+  };
+  const seed =
+    fromBook && book ? seedFrom(`${book.id}:${norm(fromBook.title)}`) : Math.floor(rng() * 2 ** 31);
+  return { kind: a.map, seed, ...(isEmptyPlan(plan) ? {} : { plan: { ...plan } }) };
+}

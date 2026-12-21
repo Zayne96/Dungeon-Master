@@ -66,6 +66,8 @@ export interface BookBrief {
       title: string;
       description: string;
       map?: string;
+      /** How the place is laid out (size, water, light, features), for the board. */
+      layout?: Record<string, unknown>;
       ambience?: string;
       npcs: string[];
       encounters: { monsterId: string; count: number; note?: string }[];

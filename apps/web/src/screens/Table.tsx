@@ -360,7 +360,7 @@ export function Table({ id }: { id: string }) {
   );
   const sceneMap = s.scene?.map;
   const map = useMemo(
-    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed) : null),
+    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed, sceneMap.plan) : null),
     [sceneMap],
   );
   const [view, setView] = useState<"story" | "map">("story");

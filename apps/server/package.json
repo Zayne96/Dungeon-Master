@@ -15,6 +15,7 @@
     "@anthropic-ai/sdk": "^1.21.0",
     "@dnd/content": "workspace:*",
     "@dnd/dm": "workspace:*",
+    "@dnd/mapgen": "workspace:*",
     "@dnd/rules-engine": "workspace:*",
     "kokoro-js": "^1.2.1",
     "pdfjs-dist": "^5.7.284",

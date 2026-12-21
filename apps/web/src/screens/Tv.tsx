@@ -148,7 +148,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
   useAmbience(s.scene?.ambience, settings.ambience, settings.ambienceVolume);
   const sceneMap = s.scene?.map;
   const map = useMemo(
-    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed) : null),
+    () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed, sceneMap.plan) : null),
     [sceneMap],
   );
   const turn = currentTurn(s);

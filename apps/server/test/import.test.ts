@@ -6,6 +6,7 @@ import { parsePack } from "@dnd/content";
 import {
   bookFromHeadings,
   bookFromOutline,
+  scenesFromText,
   extractText,
   personalPack,
   sliceByMarkers,
@@ -83,6 +84,13 @@ describe("adventure importer", () => {
               title: "Road",
               description: "A muddy road.",
               map: "wilderness",
+              layout: {
+                size: "medium",
+                water: "some",
+                density: "dense",
+                light: "dim",
+                features: ["campfire"],
+              },
               ambience: "forest",
               npcs: [],
               encounters: [{ monsterId: "goblin", count: 4, note: "" }],
@@ -97,5 +105,23 @@ describe("adventure importer", () => {
     expect(book.chapters[0]!.text).toMatch(/hate horses/);
     expect(book.chapters[0]!.scenes[0]!.encounters[0]).toEqual({ monsterId: "goblin", count: 4 });
     expect(book.npcs[0]!.wants).toBeUndefined();
+    expect(book.chapters[0]!.scenes[0]!.layout?.features).toEqual(["campfire"]);
+  });
+
+  it("reads scenes and their maps from a chapter's sub-headings", () => {
+    const text = [
+      "## The Flooded Crypt",
+      "Black water stands knee deep between the tombs. A cracked altar rises at the far end, lit by a single guttering candle in the dark.",
+      "",
+      "## Market Square",
+      "Stalls crowd the town square around an old stone well, and merchants shout over each other in the bright noon sun.",
+    ].join("\n");
+    const scenes = scenesFromText("Chapter 2", text, "");
+    expect(scenes.map((s) => s.title)).toEqual(["The Flooded Crypt", "Market Square"]);
+    expect(scenes[0]).toMatchObject({ map: "dungeon" });
+    expect(scenes[0]!.layout?.features).toContain("altar");
+    expect(scenes[0]!.layout?.water).toBe("lots");
+    expect(scenes[1]).toMatchObject({ map: "town" });
+    expect(scenes[1]!.layout?.features).toContain("well");
   });
 });

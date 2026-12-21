@@ -6,6 +6,7 @@ import { HeroPicker } from "../components/HeroPicker";
 import { characterStore, packStore, useRuleset } from "../state/stores";
 import { href, navigate } from "../state/router";
 import { createTable, deleteTable, tableStore, useGameServer } from "../state/tables";
+import { UploadBook } from "../components/UploadBook";
 
 const PREMISES = [
   {
@@ -61,6 +62,7 @@ export function Tables({ board = false }: { board?: boolean }) {
   const [code, setCode] = useState("");
   const [bookId, setBookId] = useState<string | null>(null);
   const [serverBooks, setServerBooks] = useState<BookCard[]>([]);
+  const [booksVersion, setBooksVersion] = useState(0);
   useEffect(() => {
     if (where !== "server" || !server.url) return;
     let live = true;
@@ -71,7 +73,7 @@ export function Tables({ board = false }: { board?: boolean }) {
     return () => {
       live = false;
     };
-  }, [where, server.url]);
+  }, [where, server.url, booksVersion]);
   const books = useMemo(() => {
     const here: BookCard[] = Object.values(campaigns).map((b) => ({
       id: b.id,
@@ -87,6 +89,14 @@ export function Tables({ board = false }: { board?: boolean }) {
     return [...here, ...extra];
   }, [campaigns, serverBooks, where]);
   const book = books.find((b) => b.id === bookId) ?? null;
+  // A book just uploaded: its summary arrives with the refreshed list.
+  const [justUploaded, setJustUploaded] = useState<string | null>(null);
+  useEffect(() => {
+    if (justUploaded && book?.id === justUploaded) {
+      setPremise(book.summary);
+      setJustUploaded(null);
+    }
+  }, [justUploaded, book]);
 
   async function begin() {
     setBusy(true);
@@ -244,7 +254,7 @@ export function Tables({ board = false }: { board?: boolean }) {
                 ))}
               </div>
             </div>
-            {books.length > 0 && (
+            {(books.length > 0 || (where === "server" && server.url)) && (
               <div>
                 <div className="small-caps muted" style={{ marginBottom: 6 }}>
                   Or play an adventure book
@@ -275,6 +285,18 @@ export function Tables({ board = false }: { board?: boolean }) {
                     </button>
                   ))}
                 </div>
+                {where === "server" && server.url && (
+                  <UploadBook
+                    serverUrl={server.url}
+                    claude={Boolean(server.dm?.startsWith("claude"))}
+                    onDone={(id, title) => {
+                      setBooksVersion((v) => v + 1);
+                      setBookId(id);
+                      setName(title);
+                      setJustUploaded(id);
+                    }}
+                  />
+                )}
                 {book?.credit && (
                   <p className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>
                     {book.credit}

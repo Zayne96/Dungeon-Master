@@ -48,7 +48,9 @@ pnpm serve               # builds the app and starts the game server on port 878
 Under **Play**, pick "Or play an adventure book" and the Dungeon Master runs it chapter by chapter, adapting to what you do.
 
 - **Built in**: _Aid the Elderly_ by Tino Didriksen and _Science of Frost_ by oelburk, both shared under CC BY-SA 4.0.
-- **Your own books**: turn a PDF, Markdown or text adventure you own into a book the DM can run:
+- **Upload from the app**: with **Game server** chosen, press **Upload a campaign** under the books and pick a PDF, Markdown or text adventure you own. The server reads it into chapters and scenes and saves it on that computer.
+- **Scenes build their own maps**: each scene in a book carries a plan (dungeon, cave, town or wilderness; size; water; light; and things that must be there, like an altar, a throne, a campfire or a well), read by Claude from the book or, without a key, from the scene's own words. When the story reaches a scene, its 3D map is generated from that plan, and the same scene always gets the same map.
+- **Or from the command line**: the same import, for big files or scripting:
 
   ```bash
   pnpm import-adventure ~/Books/my-adventure.pdf

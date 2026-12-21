@@ -98,11 +98,38 @@ const quest = z.object({
   note: z.string(),
 });
 
+/** How a place is laid out, for the board (see @dnd/mapgen MapPlan). Every field may be left out. */
+export const MAP_LAYOUT = z.object({
+  size: z.enum(["small", "medium", "large"]).optional(),
+  water: z.enum(["none", "some", "lots"]).optional(),
+  density: z.enum(["sparse", "normal", "dense"]).optional(),
+  light: z.enum(["dark", "dim", "bright"]).optional(),
+  features: z
+    .array(
+      z.enum([
+        "altar",
+        "chest",
+        "pillar",
+        "statue",
+        "well",
+        "campfire",
+        "barrel",
+        "table",
+        "bookshelf",
+        "bed",
+        "crates",
+        "throne",
+      ]),
+    )
+    .optional(),
+});
+
 const scene = z.object({
   type: z.literal("set_scene"),
   title: z.string(),
   description: z.string(),
   map: MAP_KIND,
+  layout: MAP_LAYOUT.optional(),
   ambience: z.enum(["tavern", "dungeon", "forest", "storm", "town", "battle", "silence"]),
 });
 

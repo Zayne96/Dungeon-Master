@@ -155,4 +155,69 @@ describe("adventure books", () => {
       );
     });
   });
+
+  it("uploads a campaign file and builds each scene's map from its words", async () => {
+    const md = [
+      "# The Drowned Chapel",
+      "",
+      "## Chapter 1: Below the Chapel",
+      "",
+      "### The Flooded Crypt",
+      "Black water stands knee deep between the tombs. A cracked altar rises at the far end, and the dark is broken only by a guttering candle.",
+      "",
+      "### The Ossuary",
+      "Bones are stacked to the ceiling in narrow niches. Old pillars hold up the vault, and a chest of offerings sits in a dusty corner.",
+      "",
+      "## Chapter 2: Market Day",
+      "",
+      "The town square is bright and loud. Stalls crowd around the old well and merchants shout over the noise of the crowd and the carts.",
+    ].join("\n");
+    expect(
+      (
+        await fetch(`${base}/api/books/import`, {
+          method: "POST",
+          headers: { "x-filename": "virus.exe" },
+          body: "hi",
+        })
+      ).status,
+    ).toBe(400);
+    const up = await fetch(`${base}/api/books/import`, {
+      method: "POST",
+      headers: {
+        "content-type": "text/markdown",
+        "x-filename": encodeURIComponent("drowned chapel.md"),
+      },
+      body: md,
+    });
+    expect(up.status).toBe(202);
+    const job = (await up.json()) as { id: string };
+    let done: { status: string; error?: string; book?: { id: string; scenes: number } } = {
+      status: "",
+    };
+    await until(async () => {
+      done = (await (await fetch(`${base}/api/books/import/${job.id}`)).json()) as typeof done;
+      return done.status === "done" || done.status === "failed";
+    });
+    expect(done.error).toBeUndefined();
+    expect(done.book).toMatchObject({ id: "the-drowned-chapel" });
+    expect(done.book!.scenes).toBeGreaterThanOrEqual(3);
+
+    const res = await post("/api/campaigns", {
+      name: "Chapel",
+      bookId: "the-drowned-chapel",
+      heroes: [hero],
+    });
+    const { id } = (await res.json()) as { id: string };
+    let scene: { title?: string; map?: { kind: string; plan?: { features?: string[] } } } = {};
+    await until(async () => {
+      const got = (await (await fetch(`${base}/api/campaigns/${id}`)).json()) as {
+        events: (typeof scene & { type: string })[];
+      };
+      scene = got.events.find((e) => e.type === "scene.set") ?? {};
+      return Boolean(scene.title);
+    });
+    expect(scene.title).toBe("The Flooded Crypt");
+    expect(scene.map?.kind).toBe("dungeon");
+    expect(scene.map?.plan?.features).toContain("altar");
+  });
 });

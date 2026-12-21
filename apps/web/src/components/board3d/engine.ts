@@ -256,7 +256,13 @@ export class BoardEngine {
   // ---------------------------------------------------------------- the map
 
   setMap(m: GameMap) {
-    if (this.map && this.map.kind === m.kind && this.map.seed === m.seed) return this.ready;
+    if (
+      this.map &&
+      this.map.kind === m.kind &&
+      this.map.seed === m.seed &&
+      JSON.stringify(this.map.plan ?? {}) === JSON.stringify(m.plan ?? {})
+    )
+      return this.ready;
     this.map = m;
     this.outdoor = m.kind === "town" || m.kind === "wilderness";
     const job = ++this.building;
@@ -270,7 +276,13 @@ export class BoardEngine {
     this.sun.color.set(p.key[0]);
     this.sun.intensity = p.key[1];
     this.fill.intensity = p.fill;
-    this.renderer.toneMappingExposure = p.exposure;
+    // A scene's plan can make it darker or brighter than its kind.
+    const light = m.light ?? "dim";
+    const lift = light === "dark" ? 0.55 : light === "bright" ? 1.35 : 1;
+    this.hemi.intensity *= lift;
+    this.sun.intensity *= lift;
+    this.renderer.toneMappingExposure =
+      p.exposure * (light === "dark" ? 0.85 : light === "bright" ? 1.1 : 1);
     this.lantern.intensity = m.kind === "dungeon" || m.kind === "cave" ? 22 : 0;
     (this.dust.material as THREE.PointsMaterial).opacity =
       m.kind === "dungeon" || m.kind === "cave" ? 0.5 : 0.15;
@@ -585,6 +597,11 @@ export class BoardEngine {
       altar: ["table_small_decorated_A", 0.9],
       well: ["keg", 1.1],
       campfire: ["candle_triple", 1.6],
+      table: ["table_long_decorated_A", 0.85],
+      bookshelf: ["wall_shelves", 0.5],
+      bed: ["bed_decorated", 0.8],
+      crates: ["crates_stacked", 0.8],
+      throne: ["chair", 1.5],
     };
     for (const f of m.features) {
       const [name, s] = featurePiece[f.type] ?? ["barrel_small", 1];

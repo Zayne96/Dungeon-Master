@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 import {
   bookFromHeadings,
   bookFromOutline,
+  bookTitle,
   extractText,
   outlineWithClaude,
   personalPack,
@@ -51,7 +52,8 @@ if (text.trim().length < 200) {
 }
 console.log(`  ${text.length.toLocaleString()} characters of text.`);
 
-const fallbackTitle = values.title ?? basename(path, extname(path)).replace(/[-_]+/g, " ");
+const fallbackTitle =
+  values.title ?? bookTitle(text) ?? basename(path, extname(path)).replace(/[-_]+/g, " ");
 let book;
 if (!values["no-ai"] && process.env.ANTHROPIC_API_KEY) {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");

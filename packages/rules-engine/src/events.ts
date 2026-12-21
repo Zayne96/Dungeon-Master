@@ -67,7 +67,8 @@ export type CampaignEventBody =
       type: "scene.set";
       title: string;
       description: string;
-      map?: { kind: string; seed: number };
+      /** The board: kind and seed, plus the scene plan it was made from (see @dnd/mapgen). */
+      map?: { kind: string; seed: number; plan?: Record<string, unknown> };
       ambience?: string;
     }
   | {

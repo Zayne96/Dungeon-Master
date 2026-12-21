@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
+    "@dnd/mapgen": "workspace:*",
     "@dnd/rules-engine": "workspace:*",
     "zod": "^4.1.0"
   },

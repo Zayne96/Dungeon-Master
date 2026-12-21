@@ -12,6 +12,7 @@ import { extname } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { campaignBookSchema, type CampaignBook, type ContentPackInput } from "@dnd/content";
+import { FEATURE_TYPES, planScene } from "@dnd/mapgen";
 
 const CHAPTER_TEXT_MAX = 120_000;
 
@@ -54,6 +55,12 @@ export const slugify = (s: string) =>
 const HEADING =
   /^(?:#{1,2}\s+(.+)|(?:chapter|part|act)\s+(?:\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)\b[:.\s-]*(.*))$/i;
 
+/** The book's own name: a lone top-level Markdown heading. */
+export function bookTitle(text: string): string | undefined {
+  const tops = [...text.matchAll(/^#\s+(.+)$/gm)];
+  return tops.length === 1 ? tops[0]![1]!.trim().slice(0, 200) : undefined;
+}
+
 /** Chapters from headings: Markdown `#`/`##`, or lines like "Chapter 3: The Crypt". */
 export function splitByHeadings(text: string): { title: string; text: string }[] {
   const lines = text.split(/\r?\n/);
@@ -63,8 +70,18 @@ export function splitByHeadings(text: string): { title: string; text: string }[]
     if (m) marks.push({ at: i, title: (m[1] ?? `${l.trim()}`).trim() || l.trim() });
   });
   // Prefer "Chapter" lines when the book has them; a Markdown file uses its top headings.
-  const chapterish = marks.filter((m) => /^(chapter|part|act)\b/i.test(lines[m.at]!.trim()));
-  const use = chapterish.length >= 2 ? chapterish : marks;
+  const bare = (at: number) => lines[at]!.trim().replace(/^#+\s*/, "");
+  const chapterish = marks.filter((m) => /^(chapter|part|act)\b/i.test(bare(m.at)));
+  // A lone "# Title" over "##" sections is the book's name, not a chapter.
+  const level = (at: number) => /^(#+)/.exec(lines[at]!.trim())?.[1]?.length ?? 0;
+  const tops = marks.filter((m) => level(m.at) === 1);
+  const seconds = marks.filter((m) => level(m.at) === 2);
+  const use =
+    chapterish.length >= 2
+      ? chapterish
+      : tops.length === 1 && seconds.length >= 2
+        ? seconds
+        : marks;
   if (use.length < 2) return [{ title: "The adventure", text: text.trim() }];
   const out: { title: string; text: string }[] = [];
   const intro = lines.slice(0, use[0]!.at).join("\n").trim();
@@ -137,6 +154,15 @@ const outlineSchema = z.object({
           title: z.string(),
           description: z.string(),
           map: z.enum(["dungeon", "cave", "town", "wilderness", "none"]),
+          layout: z
+            .object({
+              size: z.enum(["small", "medium", "large"]),
+              water: z.enum(["none", "some", "lots"]),
+              density: z.enum(["sparse", "normal", "dense"]),
+              light: z.enum(["dark", "dim", "bright"]),
+              features: z.array(z.enum(FEATURE_TYPES)),
+            })
+            .describe("How the battle map for this place should look."),
           ambience: z.enum(["tavern", "dungeon", "forest", "storm", "town", "battle", "silence"]),
           npcs: z.array(z.string()),
           encounters: z.array(
@@ -156,6 +182,10 @@ Read the whole adventure. Write chapters in play order (usually 3 to 12), each w
 (locations or set-pieces), the people met there, the foes fought, secrets the players can uncover,
 and treasure. For foes, use a lowercase hyphenated SRD 5.1 monster id where one fits
 (goblin, skeleton, wolf, bandit-captain, owlbear, ...); otherwise make a lowercase id from the name.
+For each scene, pick the map (dungeon for buildings, crypts and ruins; cave for caverns and mines;
+town for streets and villages; wilderness for roads, woods and camps; none for talk-only scenes) and
+a layout read from the text: its size, how much water, how cluttered or overgrown, how well lit, and
+up to 6 features that the text puts there (an altar in a shrine, a throne in a hall, a campfire in a camp).
 For each chapter give firstLine: the heading or first line in the text where it begins, copied exactly.
 Summaries are for the DM and may contain spoilers, except the book's summary, which players see.
 Write in plain English. Do not copy long passages; the DM receives the original text separately.`;
@@ -211,6 +241,7 @@ export function bookFromOutline(outline: Outline, text: string, id?: string): Ca
       ...(c.goal ? { goal: c.goal } : {}),
       scenes: c.scenes.slice(0, 60).map((s) => ({
         ...s,
+        layout: { ...s.layout, features: s.layout.features.slice(0, 8) },
         encounters: s.encounters.map((e) => ({
           monsterId: e.monsterId,
           count: Math.min(30, Math.max(1, e.count)),
@@ -249,9 +280,44 @@ export function bookFromHeadings(title: string, text: string, id?: string): Camp
     chapters: chapters.map((c) => ({
       title: c.title,
       summary: firstParagraph(c.text),
-      scenes: [],
+      scenes: scenesFromText(c.title, c.text, firstParagraph(c.text)),
       text: c.text.slice(0, CHAPTER_TEXT_MAX),
     })),
+  });
+}
+
+/**
+ * Without Claude, each chapter's sub-headings (or the chapter itself) become
+ * scenes, and the map is read from their words.
+ */
+export function scenesFromText(
+  title: string,
+  text: string,
+  summary: string,
+): CampaignBook["chapters"][number]["scenes"] {
+  const subs = text
+    .split(/\n(?=#{2,4} |[A-Z0-9][A-Z0-9 ,'’:-]{3,60}\n)/)
+    .map((part) => {
+      const [head = "", ...rest] = part.split("\n");
+      const heading = head.replace(/^#+\s*/, "").trim();
+      const body = rest.join(" ").replace(/\s+/g, " ").trim();
+      return { heading, body };
+    })
+    .filter((p) => p.heading && p.heading.length <= 80 && p.body.length > 80)
+    .slice(0, 20);
+  const raw = subs.length >= 2 ? subs : [{ heading: title, body: summary || text.slice(0, 600) }];
+  return raw.map((p) => {
+    const { kind, plan } = planScene(`${p.heading}. ${p.body.slice(0, 3000)}`);
+    return {
+      title: p.heading.slice(0, 200),
+      description: p.body.slice(0, 1200),
+      map: kind,
+      ...(Object.keys(plan).length ? { layout: plan } : {}),
+      npcs: [],
+      encounters: [],
+      secrets: [],
+      treasure: [],
+    };
   });
 }
 

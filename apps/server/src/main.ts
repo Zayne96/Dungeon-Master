@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MockDm, type DmProvider } from "@dnd/dm";
 import { createGameServer } from "./app.js";
+import type { Outliner } from "./book-upload.js";
 import { lanAddresses } from "./lan.js";
 import { loadVapid, webPushSender } from "./push.js";
 import { cachedTts, ttsFromEnv } from "./tts.js";
@@ -34,9 +35,22 @@ const tts = ttsFromEnv();
 // Load the voice model now, so the first line is not slow.
 tts?.warm?.();
 const vapid = process.env.PUSH === "off" ? null : await loadVapid(dataDir);
+// With an API key, uploaded campaigns are outlined by Claude.
+let outliner: Outliner | undefined;
+if (process.env.ANTHROPIC_API_KEY) {
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  const { outlineWithClaude } = await import("./import.js");
+  const client = new Anthropic();
+  outliner = (text, onProgress) =>
+    outlineWithClaude(client, text, {
+      ...(process.env.DM_MODEL ? { model: process.env.DM_MODEL } : {}),
+      onProgress,
+    });
+}
 const { server } = createGameServer({
   dataDir,
   provider,
+  ...(outliner ? { outliner } : {}),
   ...(tts ? { tts: cachedTts(tts, resolve(dataDir, "tts")) } : {}),
   ...(vapid ? { push: { publicKey: vapid.publicKey, send: webPushSender(vapid) } } : {}),
   webDir: resolve(process.env.WEB_DIR ?? resolve(here, "../../web/dist")),

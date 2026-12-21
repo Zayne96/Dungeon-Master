@@ -5,16 +5,28 @@
  * The DM reads the current chapter in full and adapts it to what the
  * players actually do.
  */
+import { FEATURE_TYPES } from "@dnd/mapgen";
 import { z } from "zod";
 
 const mapKind = z.enum(["dungeon", "cave", "town", "wilderness", "none"]);
 const ambience = z.enum(["tavern", "dungeon", "forest", "storm", "town", "battle", "silence"]);
+
+/** How the scene's map should be generated (see @dnd/mapgen's MapPlan). */
+export const sceneLayoutSchema = z.object({
+  size: z.enum(["small", "medium", "large"]).optional(),
+  water: z.enum(["none", "some", "lots"]).optional(),
+  density: z.enum(["sparse", "normal", "dense"]).optional(),
+  light: z.enum(["dark", "dim", "bright"]).optional(),
+  features: z.array(z.enum(FEATURE_TYPES)).max(8).optional(),
+});
 
 export const bookSceneSchema = z.object({
   title: z.string().min(1).max(200),
   /** What the place is like and what happens here. */
   description: z.string().max(6000),
   map: mapKind.optional(),
+  /** What the map holds: size, water, light and the things that must be there. */
+  layout: sceneLayoutSchema.optional(),
   ambience: ambience.optional(),
   /** Names of NPCs met here (see the book's NPC list). */
   npcs: z.array(z.string().max(120)).max(30).default([]),

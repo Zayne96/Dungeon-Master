@@ -53,7 +53,7 @@ export interface CampaignState {
   scene: {
     title: string;
     description: string;
-    map?: { kind: string; seed: number };
+    map?: { kind: string; seed: number; plan?: Record<string, unknown> };
     ambience?: string;
   } | null;
   party: Record<string, Combatant>;
@@ -206,7 +206,10 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         ...(e.ambience ? { ambience: e.ambience } : {}),
       };
       const mapChanged =
-        e.map && (e.map.seed !== s.scene?.map?.seed || e.map.kind !== s.scene?.map?.kind);
+        e.map &&
+        (e.map.seed !== s.scene?.map?.seed ||
+          e.map.kind !== s.scene?.map?.kind ||
+          JSON.stringify(e.map.plan ?? null) !== JSON.stringify(s.scene?.map?.plan ?? null));
       return { ...s, scene, ...(mapChanged ? { fog: {}, positions: {} } : {}) };
     }
     case "check.requested":

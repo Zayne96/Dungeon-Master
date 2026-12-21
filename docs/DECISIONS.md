@@ -104,3 +104,13 @@ Lux called the flat board and the long phone page "garbage" and asked for 3D mod
 - **Fallback**: without WebGL the old 2D board appears.
 - **Phone controller** (`Controller.tsx`): one screen (hero, whose move, the DM's latest line, context buttons, speak or type) with tabs for the map, sheet, kit and story, so nothing scrolls the page. Buttons send plain sentences ("I take the Dodge action.") through the same path as typed actions, so the DM stays the referee.
 - **TV**: the board fills the screen and the overlays float on it; the camera frames the part of the screen they leave free.
+
+### 2026-12-21: Campaign upload and scenes generated from the book
+
+Lux asked for scenes to be generated procedurally from an uploaded campaign. Decisions:
+
+- **Scene plans** (`packages/mapgen/src/plan.ts`): a small, safe vocabulary the generator understands: size, water, density, light and up to eight required features (altar, chest, pillar, statue, well, campfire, barrel, table, bookshelf, bed, crates, throne). Unknown values are dropped. An empty plan gives exactly the old maps (checked by hashes in `test/plan.test.ts`).
+- **Where plans come from**, later ones winning: words in the scene (`planScene`, a keyword reading, always available), the book's `layout` for that scene (Claude writes it during import; without a key the importer reads each sub-heading as a scene with `planScene`), and the DM's own `layout` on `set_scene`.
+- **Same map every time**: a book scene's seed comes from the book id and the scene title, and the plan is stored in the `scene.set` event, so every screen regenerates the identical map and a reopened table looks the same.
+- **Placement**: grand pieces (altar, throne, statue) go where the foes wait; other features and the first pool of water go near where the party arrives, so the place matches its description in the first view.
+- **Upload** (`POST /api/books/import`, raw file body, up to 80 MB): runs as a job the app polls (`GET /api/books/import/:id`), because Claude's outline of a long book takes minutes. The file is read in a temp folder and deleted; only the book JSON is kept in `data/books/` (git-ignored). Only the game server takes uploads; one-device play still imports a pack in the Library.

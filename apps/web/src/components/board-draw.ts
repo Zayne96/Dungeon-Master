@@ -255,6 +255,40 @@ function drawFeature(ctx: CanvasRenderingContext2D, f: Feature, cell: number) {
       ctx.fill();
       ctx.stroke();
       break;
+    case "table":
+    case "bed":
+    case "bookshelf":
+    case "crates": {
+      const [w, h, fill] =
+        f.type === "table"
+          ? [0.9, 0.5, "#7a5230"]
+          : f.type === "bed"
+            ? [0.55, 0.85, "#6b3a3a"]
+            : f.type === "bookshelf"
+              ? [0.9, 0.3, "#5a3b1e"]
+              : [0.6, 0.6, "#9a7444"];
+      ctx.fillStyle = fill;
+      ctx.rect(cx - (cell * w) / 2, cy - (cell * h) / 2, cell * w, cell * h);
+      ctx.fill();
+      ctx.stroke();
+      if (f.type === "crates") {
+        ctx.beginPath();
+        ctx.moveTo(cx - cell * 0.3, cy - cell * 0.3);
+        ctx.lineTo(cx + cell * 0.3, cy + cell * 0.3);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "throne":
+      ctx.fillStyle = "#c9a227";
+      ctx.moveTo(cx - cell * 0.32, cy + cell * 0.32);
+      ctx.lineTo(cx - cell * 0.32, cy - cell * 0.4);
+      ctx.lineTo(cx + cell * 0.32, cy - cell * 0.4);
+      ctx.lineTo(cx + cell * 0.32, cy + cell * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
   }
   ctx.restore();
 }

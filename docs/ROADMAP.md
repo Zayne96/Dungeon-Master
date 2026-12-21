@@ -61,6 +61,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 - ✅ TV overlay: initiative portraits, party cards, narration bar, join card
 
 - ✅ Adventure books: two Creative Commons one-shots built in, and `pnpm import-adventure` for books you own
+- ✅ Upload a campaign from the app; every scene of a book gets a procedurally generated map that follows its description (size, water, light, altar, throne, campfire, furniture)
 
 - ✅ Roll spotlight on the TV; mood-shaped narration; scene ambience
 - ✅ "Take the seat back" from a new phone; reminders skip the player who just acted

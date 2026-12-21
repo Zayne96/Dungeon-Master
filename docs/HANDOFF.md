@@ -1,5 +1,14 @@
 # Handoff
 
+## 2026-12-21: Campaign upload and scene maps from the book (Claude)
+
+- Lobby (Game server): **Upload a campaign** sends a PDF, Markdown or text file to `POST /api/books/import` (`apps/server/src/book-upload.ts`); the app polls the job and selects the new book.
+- Each book scene now has an optional `layout` (content schema). Claude's outline fills it; the no-key importer splits chapters by sub-headings and reads each with `planScene`.
+- `sceneMap` in `packages/dm/src/apply.ts` merges the plans and picks the seed; `generateMap(kind, seed, plan)` builds the map. The 3D board has pieces for tables, shelves, beds, crates and thrones, and honours the plan's light.
+- Checked end to end on a fixture server: uploaded a Markdown adventure, opened a table in it, and looked at the flooded crypt (water and altar), the abbot's hall (table, shelves, throne), the market square and the camp on the TV.
+- Tests: rules-engine 79, mapgen 12, content 32, dm 16, server 19, web 12. Typecheck and Prettier clean.
+- Next: try a real book through Claude's outline and tune the layout prompt; a few more furniture models.
+
 ## 2026-12-21: 3D board, phone controller, TV overlay (Claude)
 
 - `apps/web/src/components/board3d/`: `engine.ts` (three.js scene from a `GameMap`: instanced KayKit pieces, walls on floor/rock edges, torches, fog, miniatures with animations, camera framing with overlay insets), `Board3D.tsx` (React wrapper, same props as the 2D `Board`, which stays as the no-WebGL fallback), `logic.ts` (who plays whom, reachable squares; tested).

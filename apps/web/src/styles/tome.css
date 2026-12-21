@@ -2063,3 +2063,20 @@ a.btn {
 .tv3d-card-name {
   font-size: 1.05em;
 }
+
+/* Campaign upload under the adventure books */
+.upload-book {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.upload-book-note {
+  flex: 1 1 260px;
+  margin: 0;
+  font-size: 0.82rem;
+}
+.upload-book-note.error {
+  color: var(--blood-bright);
+}

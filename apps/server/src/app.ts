@@ -17,6 +17,7 @@ import { subscriptionSchema, type PushSender } from "./push.js";
 import type { TtsProvider } from "./tts.js";
 import { listing, loadLocalBooks } from "./books.js";
 import { lanAddresses } from "./lan.js";
+import { BookImports, UPLOAD_MAX, type Outliner } from "./book-upload.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -39,6 +40,8 @@ export interface ServerOptions {
   push?: { publicKey: string; send: PushSender };
   /** Premium narration voice; omitted when devices should use their own voices. */
   tts?: TtsProvider;
+  /** Claude's book outliner, for uploaded campaigns; without it chapters come from headings. */
+  outliner?: Outliner;
 }
 
 const characterSchema = z.looseObject({
@@ -105,6 +108,7 @@ export function createGameServer(opts: ServerOptions) {
   const live = new Map<string, Live>();
   const ready = files.init();
   const booksDir = join(opts.dataDir, "books");
+  const imports = new BookImports(booksDir, opts.outliner);
 
   /** A book by id: the table's packs and built-ins first, then this computer's imports. */
   async function findBook(meta: CampaignMeta, id: string): Promise<CampaignBook | undefined> {
@@ -215,6 +219,17 @@ export function createGameServer(opts: ServerOptions) {
     }
   }
 
+  async function readBytes(req: IncomingMessage, max: number): Promise<Buffer> {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const c of req) {
+      size += (c as Buffer).length;
+      if (size > max) throw new HttpError(413, "That file is too large (80 MB at most)");
+      chunks.push(c as Buffer);
+    }
+    return Buffer.concat(chunks);
+  }
+
   function parse<T>(schema: z.ZodType<T>, body: unknown): T {
     const r = schema.safeParse(body);
     if (!r.success)
@@ -284,6 +299,22 @@ export function createGameServer(opts: ServerOptions) {
         "access-control-allow-origin": "*",
       });
       return res.end(out.audio);
+    }
+    if (path[0] === "books" && path[1] === "import") {
+      if (method === "POST" && !path[2]) {
+        const name = decodeURIComponent(String(req.headers["x-filename"] ?? ""));
+        const title = decodeURIComponent(String(req.headers["x-title"] ?? ""));
+        if (!name) return send(res, 400, { error: "Missing file name" });
+        const bytes = await readBytes(req, UPLOAD_MAX);
+        if (!bytes.length) return send(res, 400, { error: "The file is empty" });
+        try {
+          return send(res, 202, imports.start(name, bytes, title || undefined));
+        } catch (err) {
+          return send(res, 400, { error: (err as Error).message });
+        }
+      }
+      const job = path[2] ? imports.get(path[2]) : undefined;
+      return job ? send(res, 200, job) : send(res, 404, { error: "No such upload" });
     }
     if (path[0] === "books" && method === "GET") {
       const builtIn = Object.values(defaultRuleset().campaigns).map((b) => listing(b, "built-in"));
@@ -477,7 +508,7 @@ export function createGameServer(opts: ServerOptions) {
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
         "access-control-allow-origin": "*",
-        "access-control-allow-headers": "content-type",
+        "access-control-allow-headers": "content-type, x-filename, x-title",
         "access-control-allow-methods": "GET,POST",
       });
       return res.end();

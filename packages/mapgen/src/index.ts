@@ -4,6 +4,9 @@
  * the identical board.
  */
 import { seededRng, type Rng } from "@dnd/rules-engine";
+import { normalizePlan, type FeatureType, type MapPlan } from "./plan.js";
+
+export * from "./plan.js";
 
 export const T = {
   rock: 0,
@@ -30,7 +33,7 @@ export interface Rect extends Pt {
   h: number;
 }
 export interface Feature extends Pt {
-  type: "altar" | "chest" | "pillar" | "statue" | "well" | "campfire" | "barrel";
+  type: FeatureType;
 }
 
 export interface GameMap {
@@ -46,6 +49,10 @@ export interface GameMap {
   foes: Pt[];
   lights: (Pt & { radius: number })[];
   features: Feature[];
+  /** The scene plan the map was made from, if any. */
+  plan?: MapPlan;
+  /** How well lit the place is (from the plan); screens pick their mood from it. */
+  light?: "dark" | "dim" | "bright";
 }
 
 const W = 48;
@@ -117,13 +124,15 @@ function carveCorridor(tiles: Tile[], a: Pt, b: Pt, rng: Rng) {
 }
 
 /** Room-and-corridor dungeon from binary space partitioning. */
-function dungeon(rng: Rng): Omit<GameMap, "kind" | "seed"> {
+function dungeon(rng: Rng, plan: MapPlan = {}): Omit<GameMap, "kind" | "seed"> {
   const tiles = blank(T.rock);
   const leaves: Rect[] = [];
+  const [minH, minW, maxDepth] =
+    plan.size === "small" ? [14, 16, 1] : plan.size === "large" ? [11, 12, 5] : [14, 16, 4];
   const split = (r: Rect, depth: number) => {
-    const canH = r.h >= 14;
-    const canV = r.w >= 16;
-    if (depth > 4 || (!canH && !canV)) return leaves.push(r);
+    const canH = r.h >= minH;
+    const canV = r.w >= minW;
+    if (depth > maxDepth || (!canH && !canV)) return leaves.push(r);
     const vertical = canV && (!canH || r.w / r.h > 1.2 || (r.h / r.w <= 1.2 && rng() < 0.5));
     if (vertical) {
       const cut = ri(rng, Math.floor(r.w * 0.35), Math.floor(r.w * 0.65));
@@ -135,7 +144,13 @@ function dungeon(rng: Rng): Omit<GameMap, "kind" | "seed"> {
       split({ x: r.x, y: r.y + cut, w: r.w, h: r.h - cut }, depth + 1);
     }
   };
-  split({ x: 1, y: 1, w: W - 2, h: H - 2 }, 0);
+  // A small place uses the middle of the sheet, so the camera can come in close.
+  split(
+    plan.size === "small"
+      ? { x: 8, y: 6, w: W - 16, h: H - 12 }
+      : { x: 1, y: 1, w: W - 2, h: H - 2 },
+    0,
+  );
   const rooms = leaves.map((l) => {
     const w = ri(rng, Math.max(4, Math.floor(l.w * 0.5)), Math.max(4, l.w - 3));
     const h = ri(rng, Math.max(4, Math.floor(l.h * 0.5)), Math.max(4, l.h - 3));
@@ -181,7 +196,11 @@ function dungeon(rng: Rng): Omit<GameMap, "kind" | "seed"> {
       // A flooded lair: shallow water around the edges.
       for (let y = r.y; y < r.y + r.h; y++)
         for (let x = r.x; x < r.x + r.w; x++)
-          if ((x === r.x || y === r.y || x === r.x + r.w - 1 || y === r.y + r.h - 1) && rng() < 0.6)
+          if (
+            (x === r.x || y === r.y || x === r.x + r.w - 1 || y === r.y + r.h - 1) &&
+            rng() < 0.6 &&
+            plan.water !== "none"
+          )
             set(tiles, x, y, T.water);
     } else if (r !== startRoom) {
       const roll = rng();
@@ -213,10 +232,11 @@ function dungeon(rng: Rng): Omit<GameMap, "kind" | "seed"> {
 }
 
 /** Natural caverns from cellular automata, keeping the largest connected region. */
-function cave(rng: Rng): Omit<GameMap, "kind" | "seed"> {
+function cave(rng: Rng, plan: MapPlan = {}): Omit<GameMap, "kind" | "seed"> {
   let tiles = blank(T.rock);
+  const fill = plan.size === "large" ? 0.6 : 0.55;
   for (let y = 1; y < H - 1; y++)
-    for (let x = 1; x < W - 1; x++) if (rng() < 0.55) set(tiles, x, y, T.floor);
+    for (let x = 1; x < W - 1; x++) if (rng() < fill) set(tiles, x, y, T.floor);
   for (let step = 0; step < 5; step++) {
     const next = blank(T.rock);
     for (let y = 1; y < H - 1; y++)
@@ -228,11 +248,13 @@ function cave(rng: Rng): Omit<GameMap, "kind" | "seed"> {
       }
     tiles = next;
   }
-  const region = largestRegion(tiles);
+  let region = largestRegion(tiles);
+  if (plan.size === "small") region = nearCentre(region, 180);
   tiles = tiles.map((t, i) => (region.has(i) ? t : T.rock));
   // Underground pools.
   const cells = [...region].map((i) => ({ x: i % W, y: Math.floor(i / W) }));
-  for (let k = 0; k < 3; k++) {
+  const pools = plan.water === "none" ? 0 : plan.water === "lots" ? 6 : 3;
+  for (let k = 0; k < pools; k++) {
     const c = cells[Math.floor(rng() * cells.length)]!;
     const r = ri(rng, 2, 3);
     for (const p of cells)
@@ -256,7 +278,13 @@ function cave(rng: Rng): Omit<GameMap, "kind" | "seed"> {
 }
 
 /** A small walled-less village: crossing roads, houses with doors, a well. */
-function town(rng: Rng): Omit<GameMap, "kind" | "seed"> {
+function town(rng: Rng, plan: MapPlan = {}): Omit<GameMap, "kind" | "seed"> {
+  const houses =
+    plan.size === "small" || plan.density === "sparse"
+      ? 6
+      : plan.size === "large" || plan.density === "dense"
+        ? 18
+        : 12;
   const tiles = blank(T.grass);
   const roadY = ri(rng, 14, 19);
   const roadX = ri(rng, 20, 27);
@@ -265,7 +293,7 @@ function town(rng: Rng): Omit<GameMap, "kind" | "seed"> {
       set(tiles, x, roadY + d + (x % 9 === 0 && rng() < 0.4 ? 1 : 0) - 0, T.road);
   for (let y = 0; y < H; y++) for (let d = 0; d < 2; d++) set(tiles, roadX + d, y, T.road);
   const rooms: Rect[] = [];
-  for (let attempt = 0; attempt < 120 && rooms.length < 12; attempt++) {
+  for (let attempt = 0; attempt < 120 && rooms.length < houses; attempt++) {
     const w = ri(rng, 4, 7);
     const h = ri(rng, 3, 5);
     const x = ri(rng, 1, W - w - 1);
@@ -283,7 +311,8 @@ function town(rng: Rng): Omit<GameMap, "kind" | "seed"> {
     const dy = y + h <= roadY ? y + h - 1 : y;
     set(tiles, x + Math.floor(w / 2), dy, T.door);
   }
-  for (let k = 0; k < 40; k++) {
+  const trees = plan.density === "dense" ? 70 : plan.density === "sparse" ? 15 : 40;
+  for (let k = 0; k < trees; k++) {
     const x = ri(rng, 0, W - 1);
     const y = ri(rng, 0, H - 1);
     if (get(tiles, x, y) === T.grass) set(tiles, x, y, T.tree);
@@ -308,7 +337,10 @@ function town(rng: Rng): Omit<GameMap, "kind" | "seed"> {
 }
 
 /** Open country: woods and ponds from smoothed noise, a winding road east to west. */
-function wilderness(rng: Rng): Omit<GameMap, "kind" | "seed"> {
+function wilderness(rng: Rng, plan: MapPlan = {}): Omit<GameMap, "kind" | "seed"> {
+  const woods = plan.density === "dense" ? 0.6 : plan.density === "sparse" ? 0.82 : 0.72;
+  const [deepAt, waterAt] =
+    plan.water === "none" ? [-1, -1] : plan.water === "lots" ? [0.24, 0.34] : [0.16, 0.24];
   const coarse: number[][] = Array.from({ length: Math.ceil(H / 4) + 2 }, () =>
     Array.from({ length: Math.ceil(W / 4) + 2 }, () => rng()),
   );
@@ -333,11 +365,11 @@ function wilderness(rng: Rng): Omit<GameMap, "kind" | "seed"> {
         tiles,
         x,
         y,
-        n > 0.72
+        n > woods
           ? T.tree
-          : n < 0.16
+          : n < deepAt
             ? T.deep
-            : n < 0.24
+            : n < waterAt
               ? T.water
               : rng() < 0.05
                 ? T.tree
@@ -365,6 +397,34 @@ function wilderness(rng: Rng): Omit<GameMap, "kind" | "seed"> {
     lights: [{ ...camp, radius: 7 }],
     features: [{ x: camp.x, y: Math.max(0, camp.y - 2), type: "campfire" }],
   };
+}
+
+/** The part of a region within reach of its middle: a smaller, tighter cave. */
+function nearCentre(region: Set<number>, keep: number): Set<number> {
+  const cells = [...region];
+  if (cells.length <= keep) return region;
+  const cx = cells.reduce((a, i) => a + (i % W), 0) / cells.length;
+  const cy = cells.reduce((a, i) => a + Math.floor(i / W), 0) / cells.length;
+  const start = cells.reduce((best, i) =>
+    Math.hypot((i % W) - cx, Math.floor(i / W) - cy) <
+    Math.hypot((best % W) - cx, Math.floor(best / W) - cy)
+      ? i
+      : best,
+  );
+  // Breadth-first from the middle keeps it connected.
+  const out = new Set<number>([start]);
+  const queue = [start];
+  while (queue.length && out.size < keep) {
+    const i = queue.shift()!;
+    for (const d of [1, -1, W, -W]) {
+      const j = i + d;
+      if (region.has(j) && !out.has(j)) {
+        out.add(j);
+        queue.push(j);
+      }
+    }
+  }
+  return out;
 }
 
 function dist(a: Pt, b: Pt) {
@@ -425,18 +485,97 @@ function largestRegion(tiles: Tile[]): Set<number> {
   return best;
 }
 
-export function generateMap(kind: string, seed: number): GameMap {
+/**
+ * The same kind, seed and plan always give the same map. Without a plan (or
+ * with an empty one) the map is exactly what earlier versions made, so saved
+ * games keep their boards.
+ */
+export function generateMap(kind: string, seed: number, rawPlan?: unknown): GameMap {
   const k: MapKind = kind === "cave" || kind === "town" || kind === "wilderness" ? kind : "dungeon";
+  const plan = normalizePlan(rawPlan);
   const rng = seededRng(seed);
   const body =
     k === "cave"
-      ? cave(rng)
+      ? cave(rng, plan)
       : k === "town"
-        ? town(rng)
+        ? town(rng, plan)
         : k === "wilderness"
-          ? wilderness(rng)
-          : dungeon(rng);
-  return { kind: k, seed, ...body };
+          ? wilderness(rng, plan)
+          : dungeon(rng, plan);
+  const map: GameMap = { kind: k, seed, ...body };
+  if (Object.keys(plan).length === 0) return map;
+  applyPlan(map, plan, seededRng((seed ^ 0x5eed5eed) >>> 0));
+  return { ...map, plan, ...(plan.light ? { light: plan.light } : {}) };
+}
+
+/** Water, light and the things a scene asks for, added after the layout is made. */
+function applyPlan(m: GameMap, plan: MapPlan, rng: Rng) {
+  const tiles = m.tiles;
+  const key = (p: Pt) => `${p.x},${p.y}`;
+  const reserved = new Set([...m.start.slice(0, 8), ...m.foes.slice(0, 4)].map(key));
+  const open = () => {
+    const out: Pt[] = [];
+    for (let y = 1; y < H - 1; y++)
+      for (let x = 1; x < W - 1; x++) {
+        const t = get(tiles, x, y);
+        if ((t === T.floor || t === T.grass) && !reserved.has(`${x},${y}`)) out.push({ x, y });
+      }
+    return out;
+  };
+  // Water
+  if (plan.water === "none")
+    for (let i = 0; i < tiles.length; i++)
+      if (tiles[i] === T.water || tiles[i] === T.deep)
+        tiles[i] = m.kind === "town" || m.kind === "wilderness" ? T.grass : T.floor;
+  if (plan.water === "lots" && m.kind !== "wilderness") {
+    const cells = open();
+    const pools = m.kind === "town" ? 2 : 4;
+    // The first pool is close to where the party arrives, so a flooded place looks flooded.
+    const arrive = m.start[0];
+    const nearby = arrive ? cells.filter((p) => dist(p, arrive) >= 4 && dist(p, arrive) <= 8) : [];
+    for (let k = 0; k < pools && cells.length; k++) {
+      const from = k === 0 && nearby.length ? nearby : cells;
+      const c = from[Math.floor(rng() * from.length)]!;
+      const r = ri(rng, 2, 3);
+      for (const p of cells)
+        if (dist(p, c) <= r && !reserved.has(key(p)))
+          set(tiles, p.x, p.y, dist(p, c) <= r - 1.5 ? T.deep : T.water);
+    }
+  }
+  // Light
+  if (plan.light === "dark") m.lights = m.kind === "dungeon" ? m.lights.slice(-1) : [];
+  if (plan.light === "bright" && m.kind === "dungeon")
+    for (const r of m.rooms) m.lights.push({ x: r.x + 1, y: r.y + 1, radius: Math.max(r.w, r.h) });
+  // Clutter indoors
+  if (plan.density === "dense" && (m.kind === "dungeon" || m.kind === "cave")) {
+    const cells = open();
+    for (let k = 0; k < 10 && cells.length; k++) {
+      const c = cells.splice(Math.floor(rng() * cells.length), 1)[0]!;
+      if (rng() < 0.5) set(tiles, c.x, c.y, T.rubble);
+      else m.features.push({ ...c, type: rng() < 0.5 ? "crates" : "barrel" });
+    }
+  }
+  // Things the scene asks for
+  const taken = new Set(m.features.map(key));
+  const lair = m.foes[0];
+  for (const type of plan.features ?? []) {
+    if (m.features.some((f) => f.type === type)) continue;
+    let cells = open().filter((p) => !taken.has(key(p)));
+    // The grand pieces sit where the foes wait; the rest near where the party
+    // arrives, so the place looks like its description from the first moment.
+    const grand = type === "altar" || type === "throne" || type === "statue";
+    const near = grand ? lair : m.start[0];
+    if (near && (grand || m.kind === "dungeon" || m.kind === "cave"))
+      cells = cells
+        .filter((p) => dist(p, near) >= (grand ? 0 : 2))
+        .sort((a, b) => dist(a, near) - dist(b, near))
+        .slice(0, grand ? 12 : 30);
+    if (!cells.length) continue;
+    const c = cells[Math.floor(rng() * cells.length)]!;
+    taken.add(key(c));
+    m.features.push({ ...c, type });
+    if (type === "campfire") m.lights.push({ ...c, radius: 6 });
+  }
 }
 
 /** Bresenham line of sight between cell centres. The end cell itself may be opaque (you see the wall). */
