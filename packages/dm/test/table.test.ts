@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveSheet, seededRng, type Character } from "@dnd/rules-engine";
-import { defaultRuleset } from "@dnd/content";
+import { campaignBookSchema, defaultRuleset } from "@dnd/content";
 import {
   GameTable,
   MemoryStore,
@@ -226,6 +226,79 @@ describe("adventure books", () => {
     await t.say(hero.id, "We head out and move on to the forest.");
     expect(t.state.chapter).toBe(1);
     expect(Object.values(t.state.monsters).some((m) => m.monsterId === "winter-wolf")).toBe(true);
+  });
+
+  it("reads the book's read-aloud text and keeps its DM notes to itself", async () => {
+    const imported = campaignBookSchema.parse({
+      id: "drowned-chapel",
+      title: "The Drowned Chapel",
+      summary: "A bell tolls beneath the river.",
+      personal: true,
+      npcs: [
+        {
+          name: "Reeve Hollin",
+          role: "female human commoner",
+          description: "She hides that her brother rang the bell.",
+        },
+      ],
+      chapters: [
+        {
+          title: "Chapter 1: The Bell Below",
+          summary: "The reeve asks for help.",
+          scenes: [
+            {
+              title: "The Reeve's Plea",
+              description: "A DC 12 Wisdom (Insight) check reveals that she is hiding something.",
+              readAloud: ['A tired woman opens the door before you knock. "You came," she says.'],
+              npcs: ["Reeve Hollin"],
+            },
+            {
+              title: "C1. Nave",
+              description:
+                "Reeve Hollin secretly wants the bell to keep ringing. The water is cold.",
+              npcs: ["Reeve Hollin"],
+            },
+          ],
+        },
+      ],
+    });
+    const table = new GameTable({
+      id: "t-read",
+      rules: ruleset,
+      provider: new MockDm(),
+      store: new MemoryStore(),
+      sheets: () => [sheet],
+      rng: seededRng(3),
+      book: () => imported,
+    });
+    await table.load();
+    await table.append([
+      { type: "campaign.created", actor: "system", name: "Chapel", seed: 3, bookId: imported.id },
+      {
+        type: "party.joined",
+        actor: "system",
+        characterId: hero.id,
+        name: hero.name,
+        maxHp: sheet.maxHp,
+        ac: sheet.armorClass.value,
+        level: 1,
+      },
+    ]);
+    await table.runDm();
+    const said = () =>
+      table.events
+        .filter((e) => e.type === "narration")
+        .map((e) => (e as { text: string }).text)
+        .join(" ");
+    expect(said()).toContain("A tired woman opens the door before you knock.");
+    expect(said()).not.toContain("DC 12");
+    await table.say(hero.id, "We move on to the chapel.");
+    expect(table.state.scene?.title).toBe("C1. Nave");
+    expect(said()).toContain("The water is cold.");
+    expect(said()).toContain("Reeve Hollin (female human commoner)");
+    expect(said()).not.toContain("secretly");
+    await table.say(hero.id, "I talk to the reeve.");
+    expect(said()).not.toContain("brother");
   });
 
   it("refuses a chapter the book does not have", () => {

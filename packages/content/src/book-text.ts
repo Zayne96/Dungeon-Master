@@ -6,6 +6,7 @@
  */
 import { planScene } from "@dnd/mapgen";
 import { campaignBookSchema, type CampaignBook } from "./campaign.js";
+import { encountersIn, isReadAloud } from "./book-words.js";
 import type { ContentPackInput } from "./schema.js";
 
 export const CHAPTER_TEXT_MAX = 120_000;
@@ -193,7 +194,7 @@ export function scenesFromText(
       const [head = "", ...rest] = part.split("\n");
       const heading = head.replace(/^#+\s*/, "").trim();
       const body = rest.join(" ").replace(/\s+/g, " ").trim();
-      return { heading, body };
+      return { heading, body, paras: paragraphs(rest.join("\n")) };
     })
     .filter(
       (p) =>
@@ -203,20 +204,58 @@ export function scenesFromText(
         !isFrontMatter(p.body, p.heading),
     )
     .slice(0, 20);
-  const raw = subs.length >= 2 ? subs : [{ heading: title, body: summary || text.slice(0, 600) }];
+  const raw =
+    subs.length >= 2
+      ? subs
+      : [
+          {
+            heading: title,
+            body: summary || text.slice(0, 600),
+            paras: paragraphs(text.replace(/^#+.*$/gm, "")).slice(0, 12),
+          },
+        ];
   return raw.map((p) => {
     const { kind, plan } = planScene(`${p.heading}. ${p.body.slice(0, 3000)}`);
+    // "> quoted" paragraphs, and ones written to "you", are for reading aloud.
+    const readAloud: string[] = [];
+    const notes: string[] = [];
+    p.paras.forEach((t, i) => {
+      if (t.quoted || isReadAloud(t.text, p.paras[i - 1]?.text)) readAloud.push(t.text);
+      else notes.push(t.text);
+    });
+    const description = (notes.length || !readAloud.length ? notes.join(" ") : p.body).slice(
+      0,
+      1200,
+    );
     return {
       title: p.heading.slice(0, 200),
-      description: p.body.slice(0, 1200),
+      description,
+      readAloud: readAloud.map((t) => t.slice(0, 3000)).slice(0, 12),
       map: kind,
       ...(Object.keys(plan).length ? { layout: plan } : {}),
       npcs: [],
-      encounters: [],
+      encounters: encountersIn(notes.join(" ")),
       secrets: [],
       treasure: [],
     };
   });
+}
+
+/** Paragraphs of a passage, with Markdown quotes ("> ...") marked. */
+function paragraphs(text: string): { text: string; quoted: boolean }[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((p) => {
+      const quoted = /^\s*>/.test(p);
+      return {
+        text: p
+          .replace(/^\s*>\s?/gm, "")
+          .replace(/\s+/g, " ")
+          .trim(),
+        quoted,
+      };
+    })
+    .filter((p) => p.text.length > 0);
 }
 
 /** Wraps a book as a pack, so the same file loads on the server or in the Library. */

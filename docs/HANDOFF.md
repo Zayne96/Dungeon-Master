@@ -1,5 +1,11 @@
 # Handoff
 
+## 2026-12-21: Scanned books and playable structure (Claude)
+
+- Lux's campaign PDF was a phone scan with a garbled text layer. The Library now re-reads scans on the device (Tesseract.js, column by column, read-aloud boxes detected) and `structureBook` builds chapters, scenes, keyed areas, NPCs, encounters and read-aloud text. See DECISIONS.
+- Tested on Lux's book outside the repo (219 pages: 8 chapters plus Volo's handout, about 50 NPCs, keyed areas, boxed text). A scanned book takes several minutes in the browser.
+- Next ideas: cache OCR results per file, let Claude refine the structure when a key is set, read stat blocks.
+
 ## 2026-12-21: One link (Claude)
 
 - GitHub Pages publishes `apps/web` from `main` (`.github/workflows/pages.yml`). PR 1 and PR 2 are merged.

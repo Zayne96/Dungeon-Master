@@ -65,6 +65,8 @@ export interface BookBrief {
     scenes: {
       title: string;
       description: string;
+      /** The book's read-aloud text for this scene. */
+      readAloud?: string[];
       map?: string;
       /** How the place is laid out (size, water, light, features), for the board. */
       layout?: Record<string, unknown>;
@@ -147,7 +149,14 @@ export function renderBook(book: BookBrief, chapter: number): string {
     ...(ch.goal ? [`Goal: ${ch.goal}`] : []),
   ];
   for (const sc of ch.scenes) {
-    lines.push(`\n#### ${sc.title}${sc.map ? ` [map: ${sc.map}]` : ""}`, sc.description);
+    lines.push(`\n#### ${sc.title}${sc.map ? ` [map: ${sc.map}]` : ""}`);
+    if (sc.readAloud?.length)
+      lines.push(
+        `Read-aloud (the book's words for the players; paraphrase freely): ${sc.readAloud.join(" / ")}`,
+      );
+    lines.push(
+      `DM notes (never read these out; reveal only what the heroes discover): ${sc.description}`,
+    );
     if (sc.npcs.length) lines.push(`NPCs: ${sc.npcs.join(", ")}`);
     if (sc.encounters.length)
       lines.push(

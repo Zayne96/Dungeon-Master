@@ -460,15 +460,15 @@ export class MockDm implements DmProvider {
     const sc = ch.scenes[scene];
     const opening = chapter === 0 && scene === 0 && !input.state.scene;
     const text = sc?.description || ch.summary;
-    const narration = opening
-      ? `${book.title}. ${firstSentences(book.summary, 2)} ${firstSentences(text, 3)}`
-      : firstSentences(text, 4);
+    // The book's read-aloud text is for the players; its notes are for the DM alone.
+    const spoken = sc ? sceneWords(sc, book.npcs) : playerSafe(text, 3) || `${ch.title}.`;
+    const narration = opening ? `${book.title}. ${spoken}` : spoken;
     const actions: DmAction[] = [];
     if (chapter !== (input.state.chapter ?? 0)) actions.push({ type: "chapter", chapter });
     actions.push({
       type: "set_scene",
       title: sc?.title ?? ch.title,
-      description: firstSentences(text, 1),
+      description: firstSentences(sc?.readAloud?.[0] ?? playerSafe(text, 1), 1),
       map: (sc?.map as "dungeon" | "cave" | "town" | "wilderness" | "none" | undefined) ?? "none",
       ambience:
         (sc?.ambience as
@@ -531,7 +531,7 @@ export class MockDm implements DmProvider {
       const npc = book.npcs.find((p) => p.name === name) ?? book.npcs[0];
       if (npc)
         return turn(
-          `${npc.name} regards ${hero.name}. ${firstSentences(npc.description, 2)}${npc.wants ? ` It is clear they want ${npc.wants.replace(/\.$/, "")}.` : ""}`,
+          `${npc.name}${npc.role ? `, ${npc.role.replace(/\.$/, "")},` : ""} turns to ${hero.name}. ${npc.wants ? `It is clear they want ${npc.wants.replace(/\.$/, "")}.` : `"What can I do for you?"`}`,
           [],
           ["Ask about the way ahead", "Offer help", "Move on"],
           "calm",
@@ -539,6 +539,8 @@ export class MockDm implements DmProvider {
         );
     }
     if (/look|search|investigate|examine/.test(text)) {
+      const more = ch.scenes[at.scene]?.readAloud?.[1];
+      if (more) return turn(more.slice(0, 900), [], ["Talk to someone", "Move on"], "tense");
       const secret = ch.scenes[at.scene]?.secrets[0];
       if (secret)
         return turn(
@@ -550,6 +552,39 @@ export class MockDm implements DmProvider {
     }
     return null;
   }
+}
+
+/** Words in a DM's notes that give the game away: rules, page references, plans. */
+const DM_ONLY =
+  /\b(the characters?|the party|DC \d+|check|saving throw|hit points|appendix|chapter \d|page \d+|initiative|NPC|stat block|XP|secret\w*|actually|in truth|unbeknownst|if the|hides?|hidden)\b/i;
+
+/** The first sentences of a DM note that are safe to say to the players. */
+function playerSafe(text: string, n: number): string {
+  const parts = (text.match(/[^.!?]+[.!?]+["”’]*\s*/g) ?? []).filter((p) => !DM_ONLY.test(p));
+  return parts.slice(0, n).join("").trim();
+}
+
+/** What the DM says on arriving in a scene: the book's read-aloud text, or who and what is here. */
+function sceneWords(
+  sc: NonNullable<DmInput["book"]>["chapters"][number]["scenes"][number],
+  npcs: NonNullable<DmInput["book"]>["npcs"],
+): string {
+  const read = sc.readAloud?.[0];
+  if (read) return read.length > 900 ? firstSentences(read, 6) : read;
+  const here = sc.npcs
+    .map((n) => npcs.find((p) => p.name === n))
+    .filter((p): p is NonNullable<typeof p> => !!p)
+    .slice(0, 3)
+    .map((p) => (p.role ? `${p.name} (${p.role.replace(/\.$/, "")})` : p.name));
+  const place = sc.title.replace(/^[A-Z]{1,2}\d{1,2}[a-z]?\.\s*/, "");
+  return [
+    `${place}.`,
+    playerSafe(sc.description, 2),
+    here.length ? `Here you find ${here.join(", ")}.` : "",
+    "What do you do?",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function firstSentences(text: string, n: number): string {
