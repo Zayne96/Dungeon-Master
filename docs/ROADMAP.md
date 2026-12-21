@@ -56,6 +56,10 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 
 ## Extras beyond the brief
 
+- ✅ 3D tabletop (three.js, KayKit CC0 models): animated miniatures that walk, swing and fall; torchlight, shadows and fog of war
+- ✅ Phone controller with no page scrolling: Act, Map, Sheet, Kit and Story tabs, big buttons, one-tap attacks on a chosen foe
+- ✅ TV overlay: initiative portraits, party cards, narration bar, join card
+
 - ✅ Adventure books: two Creative Commons one-shots built in, and `pnpm import-adventure` for books you own
 
 - ✅ Roll spotlight on the TV; mood-shaped narration; scene ambience

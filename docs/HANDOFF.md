@@ -1,5 +1,11 @@
 # Handoff
 
+## 2026-12-21: 3D board, phone controller, TV overlay (Claude)
+
+- `apps/web/src/components/board3d/`: `engine.ts` (three.js scene from a `GameMap`: instanced KayKit pieces, walls on floor/rock edges, torches, fog, miniatures with animations, camera framing with overlay insets), `Board3D.tsx` (React wrapper, same props as the 2D `Board`, which stays as the no-WebGL fallback), `logic.ts` (who plays whom, reachable squares; tested).
+- `screens/Controller.tsx` replaces the phone layout when the controller mode is on. `screens/Tv.tsx` is the full-bleed board with floating overlays. Portraits in `public/portraits` are renders of the same models.
+- Checked in headless Chromium (SwiftShader) at 1920x1080, 1280x720 and iPhone 13 size, including a tap-to-move on the phone. Real GPUs will be much faster than the software renderer used here.
+
 ## 2026-12-15: Kokoro voice and adventure books (Claude)
 
 - Storyteller voice is Kokoro (as in Lux Reader), on the server by default and optionally in the browser. The model download from Hugging Face could not be tested from the build sandbox; it is covered by tests with a fake model.

@@ -28,9 +28,8 @@ export function boardPositions(m: GameMap, s: CampaignState): Record<string, Pt>
   for (const id of Object.keys(s.party)) if (!s.positions[id]) place(id, m.start);
   // Foes without a saved spot appear where the party can see them, a few
   // strides away, so a fight never starts against something off the board.
-  const heroSpots = Object.keys(s.party)
-    .map((id) => out[id]!)
-    .filter(Boolean);
+  // Measured from where the party came in, so a foe does not hop about as the heroes walk.
+  const heroSpots = m.start.slice(0, Math.max(1, Object.keys(s.party).length));
   const near: Pt[] = [];
   if (heroSpots.length) {
     const seen = new Map<string, Pt>();

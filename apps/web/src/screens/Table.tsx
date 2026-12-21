@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { generateMap } from "@dnd/mapgen";
-import { Board } from "../components/Board";
+import { Board3D as Board } from "../components/board3d/Board3D";
 import {
   deriveSheet,
   currentTurn,
@@ -32,6 +32,7 @@ import { Captions } from "../components/Captions";
 import { useAmbience } from "../state/ambience";
 import { browserNarrator, useSpeechInput } from "../state/voice";
 import { defaultToken, initialsOf } from "./creator-logic";
+import { Controller } from "./Controller";
 
 export function HpBar({ c }: { c: Combatant }) {
   const pct = Math.max(0, Math.min(1, c.hp.current / Math.max(1, c.hp.max)));
@@ -439,6 +440,25 @@ export function Table({ id }: { id: string }) {
     .reverse()
     .find((e) => e.type === "narration" || e.type === "player.said");
 
+  if (controller)
+    return (
+      <Controller
+        meta={meta}
+        client={client}
+        state={s}
+        thinking={snap.thinking}
+        connected={snap.connected}
+        events={events}
+        heroes={heroes}
+        ruleset={ruleset}
+        map={map}
+        nameOf={nameOf}
+        stepsFor={stepsFor}
+        waiting={waiting}
+        suggestions={suggestions}
+      />
+    );
+
   return (
     <div className={`table-layout${controller ? " controller" : ""}`}>
       <Captions className="floating" />
@@ -789,7 +809,7 @@ function Invite({ meta }: { meta: TableMeta }) {
   );
 }
 
-function ReminderToggle({ meta }: { meta: TableMeta }) {
+export function ReminderToggle({ meta }: { meta: TableMeta }) {
   const [on, setOn] = useState(() => isSubscribed(meta));
   const [note, setNote] = useState<string | null>(null);
   const support = pushSupport();
