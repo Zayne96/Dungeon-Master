@@ -1,0 +1,36 @@
+{
+  "format": "dnd-digital-pack",
+  "formatVersion": 1,
+  "id": "my-homebrew",
+  "name": "My Homebrew",
+  "version": "0.1.0",
+  "author": "You",
+  "description": "A tiny example pack. Copy this file, add your own entries, and import it from the app's Library page.",
+  "backgrounds": [
+    {
+      "id": "ferry-keeper",
+      "name": "Ferry Keeper",
+      "summary": "You poled travellers across a black river and heard every secret they whispered.",
+      "skillProficiencies": ["insight", "athletics"],
+      "toolProficiencies": ["Water vehicles"],
+      "equipment": [{ "item": "rope-50" }, { "item": "common-clothes" }],
+      "gold": 8,
+      "feature": {
+        "name": "Fare Paid",
+        "description": "Boatmen, dockhands and smugglers will give you passage and keep quiet about it."
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "ferry-pole",
+      "name": "Ferry Pole",
+      "type": "weapon",
+      "category": "simple",
+      "range": "melee",
+      "damage": "1d6",
+      "damageType": "bludgeoning",
+      "properties": ["reach", "two-handed"]
+    }
+  ]
+}

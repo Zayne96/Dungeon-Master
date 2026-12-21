@@ -1,0 +1,116 @@
+# Decisions
+
+Append new entries at the bottom. Format: date, decision, why.
+
+### 2026-12-15: TypeScript monorepo with pnpm workspaces
+
+Packages are consumed as TypeScript source (no build step) for speed. Apps bundle them. If we publish packages later, add a `tsc` build.
+
+### 2026-12-15: React + Vite for the web app
+
+Largest ecosystem, works with Capacitor/Tauri for native builds (M7), and React Three Fiber is the obvious path for the 3D board and dice in M3.
+
+### 2026-12-15: Engine owns types; content packs own data
+
+`@dnd/rules-engine` defines `Race`, `ClassDef`, etc. and contains no game text. `@dnd/content` validates packs with zod and asserts at compile time that schemas match engine types. Keeps a commercial reskin cheap.
+
+### 2026-12-15: SRD 5.1 plus original writing only
+
+Even though the app is personal use, the repo only contains SRD 5.1 mechanics (CC-BY-4.0, attributed in README, the pack and the Library page) and text written for this project. Material the owner owns is loaded via pack import into their own instance and is never committed. Trait and feature descriptions are fresh summaries, not SRD prose.
+
+### 2026-12-15: The SRD has one background, so we wrote five
+
+Acolyte is the only SRD 5.1 background. Five original backgrounds live in a separate `dd-originals` pack.
+
+### 2026-12-15: Subraces flattened into races
+
+The SRD has one subrace per race; flattening (e.g. "Hill Dwarf") keeps the model simple. A pack can still add more.
+
+### 2026-12-15: Deterministic dice via injectable RNG
+
+Every roll function takes an `Rng` or `FaceSource`. Enables server-side replay from a seed, exact tests, and DM roll overrides.
+
+### 2026-12-15: Level 1 HP is max; later levels use the fixed average unless rolls are stored
+
+Matches the common 5e table default. `Character.hpRolls` holds rolled values once the level-up flow exists.
+
+### 2026-12-15: localStorage persistence and hash routing in M1
+
+No server yet. The store hooks are designed to be swapped for server sync in M4.
+
+### 2026-12-15: All visuals are CSS/SVG made for this project
+
+Parchment, leather, gilt, tokens, sigils and dice are drawn in code. No downloaded art, so nothing to license and nothing to replace if commercialised. Fonts are OFL (Cinzel, EB Garamond, IM Fell English).
+
+### 2026-12-15: 2D animated dice now, 3D physics in M3
+
+The M1 dice tray shows every die with a tumble animation. Physically simulated 3D dice belong with the board work.
+
+### 2026-12-15: Brand reworked to feel bespoke
+
+Lux found the first logo and font generic. The wordmark is now vector art: letter outlines from Cormorant SC Bold with a Cinzel Decorative ampersand (both OFL), turned into SVG paths by `apps/web/scripts/build-wordmark.mjs`, plus a gilt crest mark. Cormorant SC is the display face.
+
+### 2026-12-15: Claude Opus 5.5 is the default Dungeon Master
+
+`claude-opus-5-5` at effort `medium`, structured outputs against the DM turn schema, cached system prompt, and server-side refusal fallback. Set `ANTHROPIC_API_KEY` on the server; `DM_MODEL` and `DM_EFFORT` override. Without a key, the scripted DM runs so everything works offline. The key never leaves the server.
+
+### 2026-12-15: The DM proposes, the engine decides
+
+The model returns narration plus typed actions. Each action is validated (known ids, legal targets) and resolved with engine dice before it becomes an event; rejected actions are reported, not applied.
+
+### 2026-12-15: Self-hosted Node server on the home network
+
+One process (`pnpm serve`) serves the built app, the API and WebSockets. Campaigns are JSONL event logs on disk. Cheapest, private, and fast on a LAN. A VPS works the same way later. No database until we need accounts.
+
+### 2026-12-15: Phones roll their own dice; the server replays the faces
+
+The player sees physical dice land, and the server applies the same faces through the engine, so results are visible and still validated.
+
+### 2026-12-15: Web Push for turn reminders
+
+Standard Web Push with VAPID keys generated once into the data folder (or from env). Browsers only allow it on HTTPS or localhost, so phones need the server behind HTTPS (Tailscale Serve or Caddy). Open tabs also nudge with vibration and the tab title.
+
+### 2026-12-15: ElevenLabs as the premium narration voice, browser voices as fallback
+
+Best storytelling quality for the money, simple REST API, key stays on the server, every line cached on disk. Behind a `TtsProvider` interface so another service or a local model can replace it. Without a key, each device uses its own speech synthesis.
+
+### 2026-12-15: Ambience is synthesised, not recorded
+
+Filtered noise and oscillators in Web Audio give rain, drips, wind, crowds and drums with no files to license or download. Plays on the TV (and single-device tables) so phones do not all play at once.
+
+### 2026-12-15: Native builds deferred to M7
+
+The PWA covers phones and TV browsers today. Capacitor is the plan for app-store phones (OS-level push, mic), and a TV browser or Tauri for the board.
+
+### 2026-12-15: Kokoro replaces ElevenLabs as the storyteller voice
+
+Lux asked for the same free, natural voice engine as Lux Reader: Kokoro-82M through `kokoro-js` (Apache-2.0). It runs on the game server (`KokoroTts`, model downloaded once from Hugging Face, lines cached as WAV), so phones and the TV download nothing. Single-device tables can run it in the browser, loaded from the jsDelivr CDN as Lux Reader does. Default voice `bm_george`; mood sets the pace. ElevenLabs stays as an opt-in (`TTS_PROVIDER=elevenlabs`).
+
+### 2026-12-15: Adventure books: bundled open adventures plus an importer for books you own
+
+Lux asked for about five complete campaigns, then said not to write new ones. Freely licensed full 5e campaigns barely exist, and copies of official books online are pirated, so (with Lux's choice on a decision card) the app ships the openly licensed one-shots we could verify and an importer for books Lux owns.
+
+- **Format**: a campaign book is chapters of scenes (people, foes by bestiary id, secrets, treasure) plus the source text per chapter. The DM sees the whole outline and the current chapter in full, and moves on with a `chapter` action (`chapter.reached` event).
+- **Bundled** (`packages/content/src/packs/open-adventures.ts`, sources in `packages/content/open-adventures/`): _Aid the Elderly_ © 2024 Tino Didriksen and _Science of Frost_ by oelburk, both CC BY-SA 4.0. Original text kept, adapted into chapters and scenes, credited in the lobby and Library. Share-alike applies to that pack only. Their maps and images are not included because their art credits are unclear. Rejected: the "Black Sails of Selûne" drafts in the same repo (Forgotten Realms names), and Root of the Rot (CC BY-NC-SA) because its PDF could not be fetched from here; it can be imported by hand.
+- **Importer** (`pnpm import-adventure book.pdf`): extracts text (pdfjs-dist), asks Claude Opus 5.5 for the outline (one streamed call with structured output; roughly a dollar for a long book), then cuts the book's own text into the chapters. Without a key it splits on headings. Output goes to `apps/server/data/books/` (git-ignored, as are `*.pdf` files) as a pack, so the same file also imports in the Library for one-device play. Imported books are marked `personal` and never leave the computer.
+
+### 2026-12-21: A real 3D tabletop and a no-scroll phone controller
+
+Lux called the flat board and the long phone page "garbage" and asked for 3D models. Decisions:
+
+- **three.js** (already used for the dice) renders the board from the same seeded map, so every screen still shows the identical table. Pieces are **KayKit** by Kay Lousberg, **CC0** (Dungeon Remastered, Adventurers, Skeletons), trimmed to the animations we use and meshopt-compressed (about 23 MB in `apps/web/public/models`, credited in `CREDITS.md`). Instanced meshes keep it to a few dozen draw calls.
+- **Fog of war** hides unexplored stone underground and darkens it outdoors; remembered squares are dimmed. Only the directional "moon" casts shadows; torches share a pool of eight point lights given to the torches nearest the view, and the party carries a lantern.
+- **No monster pack yet**: the skeleton family plays every foe, tinted and scaled by type (goblins green, beasts brown, big creatures larger). Better foes are a later asset pass.
+- **Fallback**: without WebGL the old 2D board appears.
+- **Phone controller** (`Controller.tsx`): one screen (hero, whose move, the DM's latest line, context buttons, speak or type) with tabs for the map, sheet, kit and story, so nothing scrolls the page. Buttons send plain sentences ("I take the Dodge action.") through the same path as typed actions, so the DM stays the referee.
+- **TV**: the board fills the screen and the overlays float on it; the camera frames the part of the screen they leave free.
+
+### 2026-12-21: Campaign upload and scenes generated from the book
+
+Lux asked for scenes to be generated procedurally from an uploaded campaign. Decisions:
+
+- **Scene plans** (`packages/mapgen/src/plan.ts`): a small, safe vocabulary the generator understands: size, water, density, light and up to eight required features (altar, chest, pillar, statue, well, campfire, barrel, table, bookshelf, bed, crates, throne). Unknown values are dropped. An empty plan gives exactly the old maps (checked by hashes in `test/plan.test.ts`).
+- **Where plans come from**, later ones winning: words in the scene (`planScene`, a keyword reading, always available), the book's `layout` for that scene (Claude writes it during import; without a key the importer reads each sub-heading as a scene with `planScene`), and the DM's own `layout` on `set_scene`.
+- **Same map every time**: a book scene's seed comes from the book id and the scene title, and the plan is stored in the `scene.set` event, so every screen regenerates the identical map and a reopened table looks the same.
+- **Placement**: grand pieces (altar, throne, statue) go where the foes wait; other features and the first pool of water go near where the party arrives, so the place matches its description in the first view.
+- **Upload** (`POST /api/books/import`, raw file body, up to 80 MB): runs as a job the app polls (`GET /api/books/import/:id`), because Claude's outline of a long book takes minutes. The file is read in a temp folder and deleted; only the book JSON is kept in `data/books/` (git-ignored). Only the game server takes uploads; one-device play still imports a pack in the Library.

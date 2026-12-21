@@ -1,0 +1,41 @@
+{
+  "name": "@dnd/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "gen:wordmark": "node scripts/build-wordmark.mjs"
+  },
+  "dependencies": {
+    "@dnd/content": "workspace:*",
+    "@dnd/dm": "workspace:*",
+    "@dnd/mapgen": "workspace:*",
+    "@dnd/rules-engine": "workspace:*",
+    "@fontsource/cormorant-sc": "^5.3.1",
+    "@fontsource/eb-garamond": "^5.3.1",
+    "@fontsource/homemade-apple": "^5.3.1",
+    "@fontsource/im-fell-english": "^5.3.1",
+    "cannon-es": "^0.20.0",
+    "motion": "^12.43.0",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@fontsource/cinzel-decorative": "^5.3.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "opentype.js": "^2.0.2",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
