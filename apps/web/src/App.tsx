@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRoute, href } from "./state/router";
+import { useRoute, href, type Route } from "./state/router";
+import { Icon } from "./components/Icon";
 import { settingsStore } from "./state/stores";
 import { DiceProvider } from "./state/dice";
 import { DiceTray } from "./components/DiceTray";
@@ -62,7 +63,7 @@ export function App() {
               href={href({ name: "home" })}
               aria-current={route.name === "home" ? "page" : undefined}
             >
-              Heroes
+              Closet
             </a>
             <a
               href={href({ name: "create" })}
@@ -88,7 +89,7 @@ export function App() {
             </a>
           </nav>
         </header>
-        <main className="page">
+        <main className="page" id="page">
           <AnimatePresence mode="wait">
             <motion.div
               key={key}
@@ -110,6 +111,7 @@ export function App() {
           </AnimatePresence>
         </main>
         <footer
+          className="site-foot"
           style={{
             textAlign: "center",
             padding: "1rem 1rem 9rem",
@@ -122,6 +124,32 @@ export function App() {
           <br />
           Build {__BUILD__}
         </footer>
+        {/* Phones: the app's sections as a tab bar along the bottom. */}
+        <nav className="tabbar" aria-label="Sections">
+          {(
+            [
+              ["home", "Closet", "shield"],
+              ["create", "Forge", "quill"],
+              ["tables", "Play", "sword"],
+              ["library", "Library", "book"],
+            ] as const
+          ).map(([name, label, icon]) => (
+            <a
+              key={name}
+              href={href({ name } as Route)}
+              aria-current={
+                route.name === name ||
+                (name === "tables" && (route.name === "table" || route.name === "join")) ||
+                (name === "home" && route.name === "sheet")
+                  ? "page"
+                  : undefined
+              }
+            >
+              <Icon name={icon} size={22} />
+              <span>{label}</span>
+            </a>
+          ))}
+        </nav>
         {/* At the table, rolls live in the story itself. */}
         {route.name !== "table" && <DiceTray />}
         <DiceStage />

@@ -91,6 +91,7 @@ export function DiceTray() {
   return (
     <aside
       aria-label="Dice tray"
+      className="dice-tray"
       style={{
         position: "fixed",
         right: "max(1rem, env(safe-area-inset-right))",

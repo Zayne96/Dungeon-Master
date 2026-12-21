@@ -20,8 +20,9 @@ import {
 import { GameTable, MockDm, foldEvents, rollForRequest, type EventStore } from "@dnd/dm";
 import { createPersistedStore } from "./persist";
 import { PEER, PeerHost, PeerLink, askHost, newRoomCode } from "./p2p";
+import { idbDelete, idbGet, idbSet } from "./idb";
 import { playDice, recordingFaces } from "./dice-theatre";
-import { characterStore, newId, packStore, settingsStore } from "./stores";
+import { characterStore, newId, packStore, saveCharacter, settingsStore } from "./stores";
 import { defaultRuleset } from "@dnd/content";
 
 export interface TableMeta {
@@ -62,22 +63,30 @@ export interface TableClient {
   close(): void;
 }
 
+/** A table's event log, in IndexedDB (older logs move over from localStorage). */
 class LocalStore implements EventStore {
+  private cache: GameEvent[] | null = null;
+  private saving = Promise.resolve();
   constructor(private key: string) {}
-  load(): GameEvent[] {
-    try {
-      return JSON.parse(localStorage.getItem(this.key) ?? "[]") as GameEvent[];
-    } catch {
-      return [];
+  async load(): Promise<GameEvent[]> {
+    if (this.cache) return this.cache;
+    let events = await idbGet<GameEvent[]>(this.key);
+    if (!events) {
+      try {
+        events = JSON.parse(localStorage.getItem(this.key) ?? "[]") as GameEvent[];
+      } catch {
+        events = [];
+      }
+      if (events.length && (await idbSet(this.key, events))) localStorage.removeItem(this.key);
     }
+    this.cache = events;
+    return events;
   }
-  append(events: GameEvent[]) {
-    const all = [...this.load(), ...events];
-    try {
-      localStorage.setItem(this.key, JSON.stringify(all));
-    } catch {
-      /* storage full: the session keeps going in memory */
-    }
+  async append(events: GameEvent[]) {
+    const all = [...(await this.load()), ...events];
+    this.cache = all;
+    this.saving = this.saving.then(() => idbSet(this.key, all).then(() => undefined));
+    await this.saving;
   }
 }
 
@@ -188,13 +197,25 @@ export class LocalClient extends BaseClient {
   }
 }
 
+/** Ids of heroes that joined a hosted table from other devices; the heroes live in the closet. */
 const guestsKey = (id: string) => `dd.table.${id}.guests`;
-function loadGuests(id: string): Character[] {
+function guestIds(id: string): string[] {
   try {
-    return JSON.parse(localStorage.getItem(guestsKey(id)) ?? "[]") as Character[];
+    const raw = JSON.parse(localStorage.getItem(guestsKey(id)) ?? "[]") as unknown[];
+    // Older saves kept whole heroes here: move them into the closet.
+    const ids = raw.map((g) => {
+      if (typeof g === "string") return g;
+      saveCharacter(g as Character);
+      return (g as Character).id;
+    });
+    if (raw.some((g) => typeof g !== "string")) setGuestIds(id, ids);
+    return ids;
   } catch {
     return [];
   }
+}
+function setGuestIds(id: string, ids: string[]) {
+  localStorage.setItem(guestsKey(id), JSON.stringify([...new Set(ids)]));
 }
 
 /**
@@ -247,7 +268,10 @@ export class HostClient extends LocalClient {
   }
   protected override heroes(): Character[] {
     const mine = heroesFor(this.meta);
-    const guests = loadGuests(this.meta.id).filter((g) => !mine.some((m) => m.id === g.id));
+    const ids = guestIds(this.meta.id);
+    const guests = characterStore
+      .get()
+      .filter((c) => ids.includes(c.id) && !mine.some((m) => m.id === c.id));
     return [...mine, ...guests];
   }
   protected override async dm() {
@@ -265,13 +289,29 @@ export class HostClient extends LocalClient {
           name: this.meta.name,
           code: this.meta.code,
           heroes: this.heroes().map((h) => ({ id: h.id, name: h.name })),
+          closet: characterStore.get(),
         };
+      case "closet": {
+        // A phone shares its heroes, so anyone at the table can pick them later.
+        const list = Array.isArray(b.characters) ? (b.characters as Character[]) : [];
+        for (const c of list.slice(0, 50)) {
+          if (!c?.id || !c.name) continue;
+          try {
+            deriveSheet(c, this.rules);
+            saveCharacter(c);
+          } catch {
+            /* a hero built from a pack this computer lacks: skip it */
+          }
+        }
+        return { closet: characterStore.get() };
+      }
       case "heroes": {
         const c = b.character as Character;
         if (!c?.id || !c.name) throw new Error("No hero sent");
         const sheet = deriveSheet(c, this.rules); // throws on an unknown race or class
-        const guests = loadGuests(this.meta.id).filter((g) => g.id !== c.id);
-        localStorage.setItem(guestsKey(this.meta.id), JSON.stringify([...guests, c]));
+        // Every hero that sits at this table is kept in this computer's closet.
+        saveCharacter(c);
+        setGuestIds(this.meta.id, [...guestIds(this.meta.id), c.id]);
         this.set({ roster: this.heroes() });
         this.host.broadcast({ type: "meta", meta: { heroes: this.heroes() } });
         if (!state.party[c.id])
@@ -585,7 +625,7 @@ export async function createTable(opts: {
     const store = new LocalStore(eventsKey(meta.id));
     const stamp = (e: object, i: number) =>
       ({ ...e, id: `${meta.id}-boot-${i}`, at: base.createdAt }) as GameEvent;
-    store.append(
+    await store.append(
       [
         {
           type: "campaign.created",
@@ -622,6 +662,7 @@ export function setController(id: string, on: boolean) {
 export function deleteTable(id: string) {
   tableStore.set((all) => all.filter((t) => t.id !== id));
   localStorage.removeItem(eventsKey(id));
+  void idbDelete(eventsKey(id));
   localStorage.removeItem(guestsKey(id));
 }
 
@@ -630,6 +671,14 @@ export interface RemoteTableInfo {
   name: string;
   code: string;
   heroes: { id: string; name: string }[];
+  /** A hosted table: every hero in the host's closet, to pick from. */
+  closet?: Character[];
+}
+
+/** Shares this device's heroes with a hosted table's closet and returns the whole closet. */
+export async function shareCloset(info: RemoteTableInfo, mine: Character[]): Promise<Character[]> {
+  const r = await askHost<{ closet: Character[] }>(info.code, "closet", { characters: mine });
+  return r.closet;
 }
 
 /** Looks up a room code on the game server. */
