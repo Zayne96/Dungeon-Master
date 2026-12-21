@@ -19,6 +19,10 @@ pnpm test && pnpm typecheck
 
 Node 22+ required.
 
+## Online link
+
+Every push to `main` publishes the web app to GitHub Pages: **https://zayne96.github.io/Dungeon-Master/** (one-time setup: repository Settings > Pages > Source: "GitHub Actions"). The link plays on one device with the scripted DM, and holds your heroes and Library. Tables with the TV and phones, Claude as DM, the narration voice and campaign uploads need the game server on your computer (below), because a secure web page cannot talk to a plain `http://` address on your home network.
+
 ## Playing at home (TV + phones)
 
 ```bash
