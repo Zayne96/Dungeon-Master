@@ -93,6 +93,17 @@ const wayIcon = (label: string) =>
         ? "heart"
         : "compass";
 
+/** The id of the last word or roll the DM has not answered yet, if any. */
+export function owedTo(events: GameEvent[]): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "player.said" || (e.type === "roll" && e.answers)) return e.id;
+    if (e.type === "narration" || e.type === "check.requested" || e.type === "scene.set")
+      return null;
+  }
+  return null;
+}
+
 export function Controller({
   meta,
   client,
@@ -163,7 +174,16 @@ export function Controller({
     meta.heroIds.includes(p.characterId),
   );
   const rolling = Object.keys(s.pendingChecks).length > 0;
-  const busy = thinking || rolling || sending;
+  // The DM owes an answer to the last thing said or rolled. Until it lands the
+  // buttons wait, so an eager second tap can't start the same thing again.
+  const due = owedTo(events);
+  const [late, setLate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!due) return;
+    const t = setTimeout(() => setLate(due), 8000);
+    return () => clearTimeout(t);
+  }, [due]);
+  const busy = thinking || rolling || sending || Boolean(due && due !== late);
   const budget = s.combat?.budget;
   const feet = fighting ? feetLeft(s, heroId, speed) : Infinity;
 
@@ -177,15 +197,27 @@ export function Controller({
     if (error) setToast(error);
   }, [error]);
 
+  const asking = useRef(false);
+  const once = useCallback(async (send: () => Promise<unknown>) => {
+    if (asking.current) return;
+    asking.current = true;
+    setSending(true);
+    try {
+      await send();
+    } finally {
+      asking.current = false;
+      setSending(false);
+    }
+  }, []);
   const say = useCallback(
     (text: string, via: "voice" | "text" = "text", pointId?: string) => {
       if (!heroId || !text.trim()) return;
       setPage(null);
       setPanel(MAIN);
       setReading(false);
-      void client.say(heroId, text.trim(), via, pointId);
+      void once(() => client.say(heroId, text.trim(), via, pointId));
     },
-    [client, heroId],
+    [client, heroId, once],
   );
   const act = async (action: HeroAction) => {
     if (sending) return;
@@ -762,7 +794,8 @@ export function Controller({
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 whileTap={{ scale: 0.97 }}
-                onClick={() => void client.roll(rid)}
+                disabled={sending}
+                onClick={() => void once(() => client.roll(rid))}
               >
                 <span className="ctl-roll-die" aria-hidden="true">
                   <Icon name="d20" size={34} />

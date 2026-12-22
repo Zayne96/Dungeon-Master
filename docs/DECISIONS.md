@@ -164,3 +164,4 @@ Lux on the first top-down board: "boring", "chess", "a cheap miniclip game". It 
 - **Pieces are playing pieces** (`piece.ts`): they hop square by square, land with a wobble, lunge, get knocked and topple. Pure and tested; the engine only draws them.
 - **Game speed** (Relaxed, Normal, Quick, Instant) is per screen, in the phone's menu, on the TV and in the Library. It scales pieces, dice, ink, title cards and, on the hosting computer, the pause between foes' turns (1.7 s at Normal).
 - **Board sounds** are synthesised (no files) and made only by a screen that has no TV beside it, or by the TV.
+- **The buttons wait for the DM's answer** (`owedTo` in `Controller.tsx`), so an eager second tap can't repeat an action. After 8 seconds they open again.
