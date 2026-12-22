@@ -260,6 +260,32 @@ describe("the foes", () => {
   });
 });
 
+describe("a natural 20 on a death save", () => {
+  it("wakes the hero once and gives them their turn", async () => {
+    const t = await brawl([fighter], 1);
+    const id = fighter.character.id;
+    const other = wizard.character.id;
+    await t.append([
+      {
+        type: "party.joined",
+        actor: "system",
+        characterId: other,
+        name: "Ilyra",
+        maxHp: 20,
+        ac: 12,
+        level: 3,
+      },
+      { type: "damage.applied", actor: "dm", targetId: id, amount: 28, damageType: "slashing" },
+    ] as never);
+    expect(t.state.party[id]!.hp.current).toBe(0);
+    await t.append([{ type: "death-save", actor: id, targetId: id, natural: 20 }] as never);
+    await t.runDm();
+    const woke = t.events.filter((e) => e.type === "narration" && /gasps awake/.test(e.text));
+    expect(woke).toHaveLength(1);
+    expect(t.state.combat!.order[t.state.combat!.turn]!.id).toBe(id);
+  });
+});
+
 /** Plays a hero the way a new player would: follow the tip, mostly. */
 async function bot(t: GameTable, sheets: CharacterSheet[], steps: number) {
   for (let i = 0; i < steps; i++) {

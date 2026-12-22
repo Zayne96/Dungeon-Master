@@ -51,6 +51,29 @@ export const pace = () => (SPEEDS[settingsStore.get().gameSpeed] ?? SPEEDS.norma
  */
 export const claudeKeyStore = createPersistedStore("dd.claude.v1", { key: "" });
 
+/*
+ * The list of tables is here, not in tables.ts, because that file loads with
+ * the screens that use it. A store that first appears after `hydrateStores` has
+ * run would start empty and save over the games already on this device.
+ */
+export interface TableMeta {
+  id: string;
+  name: string;
+  createdAt: string;
+  mode: "local" | "host" | "remote";
+  heroIds: string[];
+  /** Remote tables: server origin (or PEER for a host device) and room code. */
+  server?: string;
+  remoteId?: string;
+  code?: string;
+  /** The adventure book being played, if any. */
+  bookId?: string;
+  /** Phone as a controller: just your hero, the latest line and your actions. */
+  controller?: boolean;
+}
+
+export const tableStore = createPersistedStore<TableMeta[]>("dd.tables.v1", []);
+
 export function useRuleset() {
   const packs = packStore.use();
   return useMemo(() => defaultRuleset(packs), [packs]);

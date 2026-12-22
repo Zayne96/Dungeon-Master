@@ -1296,7 +1296,11 @@ export function autoStep(
     return d.events;
   }
   if (now.kind === "monster") return monsterTurn(input, rng);
-  const save = recent.find((e) => e.type === "death-save" && e.targetId === now.id);
+  const at = recent.findIndex((e) => e.type === "death-save" && e.targetId === now.id);
+  // Told once. A hero who woke is up again, and the turn is theirs.
+  const told = at >= 0 && recent.slice(at).some((e) => e.type === "narration");
+  if (told && now.hp.current > 0) return null;
+  const save = recent[at];
   if (save?.type === "death-save") {
     if (now.hp.current > 0) d.say(`${now.name} gasps awake, clinging to life by a thread!`);
     else {
