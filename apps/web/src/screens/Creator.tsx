@@ -60,7 +60,8 @@ const INTRO: Record<Step, string> = {
   Seal: "Read it over. Once sealed, your story begins.",
 };
 
-export function Creator() {
+/** `join` is the room code of the table this hero is being made for, if any. */
+export function Creator({ join }: { join?: string | undefined }) {
   const { ruleset } = useRuleset();
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [stepIndex, setStepIndex] = useState(0);
@@ -140,7 +141,7 @@ export function Creator() {
     window.setTimeout(
       () => {
         saveCharacter(c);
-        navigate({ name: "sheet", id });
+        navigate(join ? { name: "join", code: join, hero: id } : { name: "sheet", id });
       },
       motionOk ? 1500 : 0,
     );

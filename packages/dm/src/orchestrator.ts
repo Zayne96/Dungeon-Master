@@ -32,6 +32,7 @@ import {
   type HeroAction,
 } from "./combat.js";
 import { buildDmInput, eventsSinceDm, liveEvents, type BookBrief } from "./context.js";
+import { leavesPlace, proposeLeaving, resolvePartyMove, type PartyMove } from "./party.js";
 import type { DmProvider } from "./provider.js";
 
 export interface EventStore {
@@ -63,6 +64,7 @@ export function stamp(e: NewEvent, now = new Date()): GameEvent {
  * the DM: `autoStep` settles those by the rules.
  */
 export function dmShouldAct(state: CampaignState, events: GameEvent[]): boolean {
+  if (state.gathering || state.reaction) return false;
   if (!state.scene) return true;
   if (Object.keys(state.pendingChecks).length) return false;
   const recent = eventsSinceDm(events);
@@ -77,6 +79,29 @@ export function dmShouldAct(state: CampaignState, events: GameEvent[]): boolean 
     return true;
   const party = Object.values(state.party);
   return Boolean(state.combat && party.length && !party.some((p) => p.hp.current > 0));
+}
+
+type PendingCheck = CampaignState["pendingChecks"][string];
+
+/** What the hero adds to the d20 for a roll that is waiting. */
+function modifierFor(p: PendingCheck, sheet: CharacterSheet): number {
+  const ability = (p.ability ?? "str") as Ability;
+  if (p.kind === "attack") {
+    const best = [...sheet.attacks].sort((a, b) => b.attackBonus - a.attackBonus)[0];
+    return best?.attackBonus ?? sheet.modifiers[ability] + sheet.proficiencyBonus;
+  }
+  if (p.kind === "save") return sheet.savingThrows[ability]?.modifier ?? sheet.modifiers[ability];
+  if (p.skill && isSkill(p.skill)) return sheet.skills[p.skill].modifier;
+  return sheet.modifiers[ability];
+}
+
+/** The chance of making a waiting check or save, in percent. Null when there is no target. */
+export function chanceOf(p: PendingCheck, sheet: CharacterSheet): number | null {
+  if (p.dc === undefined || (p.kind !== "check" && p.kind !== "save")) return null;
+  const once = Math.max(0, Math.min(1, (21 - (p.dc - modifierFor(p, sheet))) / 20));
+  const odds =
+    p.mode === "advantage" ? 1 - (1 - once) ** 2 : p.mode === "disadvantage" ? once ** 2 : once;
+  return Math.round(odds * 100);
 }
 
 /**
@@ -117,18 +142,7 @@ export function rollForRequest(
       { type: "death-save", actor: p.characterId, targetId: p.characterId, natural: r.natural },
     ];
   }
-  let modifier = 0;
-  const ability = (p.ability ?? "str") as Ability;
-  if (p.kind === "attack") {
-    const best = [...sheet.attacks].sort((a, b) => b.attackBonus - a.attackBonus)[0];
-    modifier = best?.attackBonus ?? sheet.modifiers[ability] + sheet.proficiencyBonus;
-  } else if (p.kind === "save") {
-    modifier = sheet.savingThrows[ability]?.modifier ?? sheet.modifiers[ability];
-  } else if (p.skill && isSkill(p.skill)) {
-    modifier = sheet.skills[p.skill].modifier;
-  } else {
-    modifier = sheet.modifiers[ability];
-  }
+  const modifier = modifierFor(p, sheet);
   const r = rollD20({ modifier, mode }, rng);
   const success =
     p.dc === undefined
@@ -146,7 +160,16 @@ export function rollForRequest(
     ...(p.dc !== undefined ? { dc: p.dc } : {}),
     ...(success !== undefined ? { success } : {}),
   };
-  return [{ type: "roll", actor: p.characterId, label: p.label, answers: requestId, result }];
+  return [
+    {
+      type: "roll",
+      actor: p.characterId,
+      label: p.label,
+      answers: requestId,
+      result,
+      ...(p.helpedBy?.length ? { helpedBy: p.helpedBy } : {}),
+    },
+  ];
 }
 
 export interface TableOptions {
@@ -161,6 +184,11 @@ export interface TableOptions {
   maxChain?: number;
   /** Pause after each foe's turn, in ms, so people can follow the blows. */
   beat?: number | (() => number);
+  /**
+   * How long heroes have to answer a blow outside their turn, in ms. Left out,
+   * blows land at once and nobody is asked.
+   */
+  reactionWait?: number;
   /** Told when a DM that takes its time (a language model) starts and stops thinking. */
   onThinking?: (thinking: boolean) => void;
   /** The adventure book this table plays, if any. */
@@ -179,6 +207,8 @@ export class GameTable {
   lastRejected: AppliedTurn["rejected"] = [];
   private listeners = new Set<Listener>();
   private rng: Rng;
+  /** Runs out when nobody answers a held blow. */
+  private clock: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(private opts: TableOptions) {
     this.state = emptyCampaign(opts.id);
@@ -215,7 +245,12 @@ export class GameTable {
   }
 
   private get tactics() {
-    return { state: this.state, sheets: this.opts.sheets(), rules: this.opts.rules };
+    return {
+      state: this.state,
+      sheets: this.opts.sheets(),
+      rules: this.opts.rules,
+      reactions: Boolean(this.opts.reactionWait),
+    };
   }
   private get book() {
     return this.opts.book?.() ?? this.opts.provider.fallbackBook;
@@ -261,7 +296,50 @@ export class GameTable {
     } finally {
       this.think(false);
       this.busy = false;
+      this.watchReaction();
     }
+  }
+
+  /** A held blow lands by itself when nobody answers in time. */
+  private watchReaction() {
+    const held = this.state.reaction;
+    if (this.clock && this.clock.id !== held?.requestId) {
+      clearTimeout(this.clock.timer);
+      this.clock = null;
+    }
+    if (!held || this.clock) return;
+    const timer = setTimeout(() => {
+      this.clock = null;
+      void this.letLand(held.requestId);
+    }, this.opts.reactionWait ?? 0);
+    this.clock = { id: held.requestId, timer };
+  }
+
+  private async letLand(requestId: string) {
+    while (this.state.reaction?.requestId === requestId) {
+      const { characterId } = this.state.reaction.options[0]!;
+      await this.append(
+        resolvePartyMove(
+          this.tactics,
+          { type: "react", requestId, characterId, kind: null },
+          Date.now(),
+          this.rng,
+        ),
+      );
+    }
+    await this.runDm();
+  }
+
+  /** Stops waiting for anyone, when the table is put away. */
+  close() {
+    if (this.clock) clearTimeout(this.clock.timer);
+    this.clock = null;
+  }
+
+  /** The players settle something among themselves. Throws `NotAllowed`. */
+  async party(move: PartyMove, settle = true): Promise<void> {
+    await this.append(resolvePartyMove(this.tactics, move, Date.now(), this.rng));
+    if (settle) await this.runDm();
   }
 
   /** What has happened in the current turn of the fight. */
@@ -274,7 +352,9 @@ export class GameTable {
 
   /**
    * A hero speaks or does something in words. With `settle` off, the caller
-   * runs the DM itself afterwards (hosts answer the phone first).
+   * runs the DM itself afterwards (hosts answer the phone first). Words that
+   * would take the whole party elsewhere are put to the others first;
+   * `speaksFor` are the heroes the same player also runs.
    */
   async say(
     characterId: string,
@@ -282,7 +362,17 @@ export class GameTable {
     via: "voice" | "text" = "text",
     pointId?: string,
     settle = true,
+    speaksFor: string[] = [],
   ): Promise<void> {
+    if (leavesPlace(this.state, text, pointId)) {
+      const ask = proposeLeaving(this.state, characterId, text, via, pointId, speaksFor);
+      if (ask) {
+        await this.append(ask);
+        return;
+      }
+      if (this.state.departure)
+        await this.append([{ type: "departure.closed", actor: characterId, left: true }]);
+    }
     // "I attack the goblin" is the same as pressing the button.
     const mine = this.state.combat && !Object.keys(this.state.pendingChecks).length && !this.busy;
     const action = mine ? parseHeroAction(text, this.tactics, characterId) : null;
@@ -306,6 +396,15 @@ export class GameTable {
         via,
         ...(pointId ? { pointId } : {}),
       },
+      ...(pointId?.startsWith("share:")
+        ? [
+            {
+              type: "whisper.shared",
+              actor: characterId,
+              whisperId: pointId.slice("share:".length),
+            } as NewEvent,
+          ]
+        : []),
     ]);
     if (settle) await this.runDm();
   }

@@ -1,5 +1,12 @@
 # Handoff
 
+## 2026-12-22: Fast start, playing together, rolls with stakes (Claude)
+
+- See DECISIONS (five entries). New: `packages/dm/src/party.ts`, `ready-heroes.ts`, `PartyPrompts.tsx`, `ReadyHeroes.tsx`, `state/camp.ts`, the `party` move on every client and `POST /api/campaigns/:id/party`.
+- Checked in headless Chromium with a local PeerJS broker: two phones and a TV played the mill to its end with votes, whispers, help, plans and Shield. Most of that run used the flat fallback board for speed; the title scene and the first fight were also seen in 3D.
+- Not checked: Guard and Uncanny Dodge in the browser (covered by tests), Claude using `whisper`, `stakes` and `danger` with a real key, and real phones.
+- Next, from the second audit: real monsters instead of skeletons, rewards and level-up, richer battlefields, music. The first and last need Lux's yes to free CC0 packs.
+
 ## 2026-12-22: Diorama, themes and piece motion (Claude)
 
 - See DECISIONS. New: `apps/web/src/components/board3d/{Diorama.tsx,theme,fx,piece,sounds,stage}`, `Moments.tsx`, `SpeedPicker.tsx`, `gameSpeed` in `state/stores.ts`.

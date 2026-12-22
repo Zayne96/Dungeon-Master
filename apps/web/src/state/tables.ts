@@ -12,7 +12,6 @@ import {
   emptyCampaign,
   type CampaignState,
   type Character,
-  fixedFaces,
   type FaceSource,
   type GameEvent,
   type Ruleset,
@@ -22,11 +21,14 @@ import {
   MockDm,
   foldEvents,
   parseAction,
+  parsePartyMove,
+  replayFaces,
   resolveHeroAction,
   rollForRequest,
   type DmProvider,
   type EventStore,
   type HeroAction,
+  type PartyMove,
 } from "@dnd/dm";
 import { PEER, PeerHost, PeerLink, askHost, newRoomCode } from "./p2p";
 import { idbDelete, idbGet, idbSet } from "./idb";
@@ -66,6 +68,8 @@ export interface TableClient {
   undo(eventId: string): Promise<void>;
   /** Walks a hero somewhere. Resolves to why not, or null. */
   move(id: string, x: number, y: number): Promise<string | null>;
+  /** Something the players settle among themselves. Resolves to why not, or null. */
+  party(move: PartyMove): Promise<string | null>;
   close(): void;
 }
 
@@ -157,6 +161,7 @@ abstract class BaseClient implements TableClient {
   abstract roll(requestId: string): Promise<void>;
   abstract undo(eventId: string): Promise<void>;
   abstract move(id: string, x: number, y: number): Promise<string | null>;
+  abstract party(move: PartyMove): Promise<string | null>;
   close() {}
 }
 
@@ -211,6 +216,8 @@ function heroesFor(meta: TableMeta): Character[] {
 
 /** Long enough to follow each foe's blow, short enough not to wait for it. */
 const FOE_BEAT = 1700;
+/** How long a player has to step in front of a blow. */
+export const REACT_WAIT = 9000;
 
 const why = async (p: Promise<unknown>): Promise<string | null> => {
   try {
@@ -236,6 +243,7 @@ export class LocalClient extends BaseClient {
       sheets: () => this.heroes().map((h) => deriveSheet(h, rules)),
       book: () => (meta.bookId ? bookFor(meta.bookId) : undefined),
       beat: () => Math.max(120, FOE_BEAT / pace()),
+      reactionWait: REACT_WAIT,
       onThinking: (thinking) => this.onThinking(thinking),
     });
     this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));
@@ -260,8 +268,13 @@ export class LocalClient extends BaseClient {
     }
   }
   async say(characterId: string, text: string, via: "voice" | "text", pointId?: string) {
-    await this.table.say(characterId, text, via, pointId, false);
+    await this.table.say(characterId, text, via, pointId, false, this.meta.heroIds);
     void this.dm();
+  }
+  async party(move: PartyMove) {
+    const no = await why(this.table.party(move, false));
+    if (!no) void this.dm();
+    return no;
   }
   protected async send(id: string, action: HeroAction, faces: number[]) {
     const no = await why(this.table.act(id, action, faces, false));
@@ -291,6 +304,9 @@ export class LocalClient extends BaseClient {
   }
   async undo(eventId: string) {
     await this.table.undo(eventId);
+  }
+  override close() {
+    this.table.close();
   }
 }
 
@@ -428,12 +444,20 @@ export class HostClient extends LocalClient {
       case "say": {
         const id = String(b.characterId ?? "");
         if (!state.party[id]) throw new Error("That hero is not at this table");
-        await this.say(
+        await this.table.say(
           id,
           String(b.text ?? "").slice(0, 4000),
           b.via === "voice" ? "voice" : "text",
           b.pointId ? String(b.pointId).slice(0, 200) : undefined,
+          false,
+          Array.isArray(b.speaksFor) ? b.speaksFor.map(String).slice(0, 8) : [],
         );
+        void this.dm();
+        return { ok: true };
+      }
+      case "party": {
+        const no = await this.party(parsePartyMove(b.move));
+        if (no) throw new Error(no);
         return { ok: true };
       }
       case "act": {
@@ -453,7 +477,7 @@ export class HostClient extends LocalClient {
           state,
           requestId,
           deriveSheet(hero, this.rules),
-          faces.length ? fixedFaces(...faces) : Math.random,
+          faces.length ? replayFaces(faces) : Math.random,
         );
         if (e.length) await this.table.append(e);
         void this.dm();
@@ -477,6 +501,7 @@ export class HostClient extends LocalClient {
     }
   }
   override close() {
+    super.close();
     this.host.close();
   }
 }
@@ -566,7 +591,16 @@ export class RemoteClient extends BaseClient {
     if (error) this.set({ error });
   }
   async say(characterId: string, text: string, via: "voice" | "text", pointId?: string) {
-    await this.post("say", { characterId, text, via, ...(pointId ? { pointId } : {}) });
+    await this.post("say", {
+      characterId,
+      text,
+      via,
+      speaksFor: this.meta.heroIds,
+      ...(pointId ? { pointId } : {}),
+    });
+  }
+  party(move: PartyMove) {
+    return this.ask("party", { move });
   }
   protected send(characterId: string, action: HeroAction, faces: number[]) {
     return this.ask("act", { characterId, action, faces });
@@ -753,6 +787,7 @@ export async function createTable(opts: {
         ...(opts.bookId ? { bookId: opts.bookId } : {}),
         heroes: opts.heroes,
         packs: opts.packs,
+        gather: true,
       }),
     });
     if (!res.ok)
@@ -778,6 +813,8 @@ export async function createTable(opts: {
           seed: Math.floor(Math.random() * 2 ** 31),
           premise: opts.premise,
           ...(opts.bookId ? { bookId: opts.bookId } : {}),
+          // Friends are still finding their phones: the story waits for them
+          ...(meta.mode === "host" ? { gather: true } : {}),
         },
         ...opts.heroes.map((h) => {
           const sheet = deriveSheet(h, opts.rules);

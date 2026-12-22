@@ -13,7 +13,7 @@ import {
   type HitPointState,
 } from "./hitpoints.js";
 import type { Condition } from "./conditions.js";
-import type { GameEvent, RollEvent, ScenePoint, Stance } from "./events.js";
+import type { GameEvent, HeldBlow, RollEvent, ScenePoint, Stance } from "./events.js";
 
 export interface Combatant {
   id: string;
@@ -99,8 +99,29 @@ export interface CampaignState {
       skill?: string;
       kind?: "check" | "save" | "attack" | "roll" | "death";
       dice?: string;
+      stakes?: string;
+      helpedBy?: string[];
     }
   >;
+  /** The story has not opened yet: the table is waiting for its players. */
+  gathering?: boolean;
+  /** Heroes whose players are ready for the story to open. */
+  ready?: string[];
+  /** Somebody wants to move on, and who agrees so far. */
+  departure?: {
+    by: string;
+    text: string;
+    via: "voice" | "text";
+    pointId?: string;
+    agreed: string[];
+    at: string;
+  } | null;
+  /** What heroes have been told in private, by event id. */
+  whispers?: Record<string, { characterId: string; text: string; secret?: string; shared?: true }>;
+  /** Trouble stirred up, 0 to 3. */
+  danger?: number;
+  /** A blow held while heroes decide whether to step in. */
+  reaction?: HeldBlow | null;
   quests: Record<
     string,
     { title: string; status: "active" | "completed" | "failed"; notes: string[] }
@@ -192,7 +213,80 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         ...(e.tone ? { tone: e.tone } : {}),
         ...(e.premise ? { premise: e.premise } : {}),
         ...(e.bookId ? { bookId: e.bookId } : {}),
+        ...(e.gather ? { gathering: true } : {}),
       };
+    case "ready.changed": {
+      const others = (s.ready ?? []).filter((x) => x !== e.characterId);
+      return { ...s, ready: e.on ? [...others, e.characterId] : others };
+    }
+    case "story.begun":
+      return { ...s, gathering: false, ready: [] };
+    case "departure.proposed":
+      return {
+        ...s,
+        departure: {
+          by: e.characterId,
+          text: e.text,
+          via: e.via,
+          ...(e.pointId ? { pointId: e.pointId } : {}),
+          agreed: [...new Set([e.characterId, ...e.agreed])],
+          at: e.at,
+        },
+      };
+    case "departure.agreed":
+      return s.departure
+        ? {
+            ...s,
+            departure: {
+              ...s.departure,
+              agreed: [...new Set([...s.departure.agreed, ...e.characterIds])],
+            },
+          }
+        : s;
+    case "departure.closed":
+      return { ...s, departure: null };
+    case "whisper":
+      return {
+        ...s,
+        whispers: {
+          ...s.whispers,
+          [e.id]: {
+            characterId: e.characterId,
+            text: e.text,
+            ...(e.secret ? { secret: e.secret } : {}),
+          },
+        },
+      };
+    case "whisper.shared": {
+      const w = s.whispers?.[e.whisperId];
+      return w ? { ...s, whispers: { ...s.whispers, [e.whisperId]: { ...w, shared: true } } } : s;
+    }
+    case "check.helped": {
+      const p = s.pendingChecks[e.requestId];
+      if (!p || p.helpedBy?.length || p.characterId === e.characterId) return s;
+      return {
+        ...s,
+        pendingChecks: {
+          ...s.pendingChecks,
+          [e.requestId]: {
+            ...p,
+            helpedBy: [e.characterId],
+            mode: p.mode === "disadvantage" ? "normal" : "advantage",
+          },
+        },
+      };
+    }
+    case "danger.changed":
+      return { ...s, danger: Math.max(0, Math.min(3, Math.round(e.level))) };
+    case "reaction.offered": {
+      const { type: _t, id: _i, at: _a, actor: _c, ...blow } = e;
+      return { ...s, reaction: blow };
+    }
+    case "reaction.answered": {
+      if (s.reaction?.requestId !== e.requestId) return s;
+      const options = s.reaction.options.filter((o) => o.characterId !== e.characterId);
+      return { ...s, reaction: e.kind || !options.length ? null : { ...s.reaction, options } };
+    }
     case "chapter.reached":
       return { ...s, chapter: Math.max(0, Math.floor(e.chapter)) };
     case "party.joined":
@@ -219,7 +313,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
       };
     case "party.left": {
       const { [e.characterId]: _, ...party } = s.party;
-      return { ...s, party };
+      return { ...s, party, ready: (s.ready ?? []).filter((x) => x !== e.characterId) };
     }
     case "narration":
       return story(s, e, "narration", e.speaker, e.text);
@@ -238,7 +332,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         (e.map.seed !== s.scene?.map?.seed ||
           e.map.kind !== s.scene?.map?.kind ||
           JSON.stringify(e.map.plan ?? null) !== JSON.stringify(s.scene?.map?.plan ?? null));
-      return { ...s, scene, ...(mapChanged ? { fog: {}, positions: {} } : {}) };
+      return { ...s, scene, departure: null, ...(mapChanged ? { fog: {}, positions: {} } : {}) };
     }
     case "check.requested":
       return {
@@ -254,6 +348,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
             ...(e.skill ? { skill: e.skill } : {}),
             ...(e.kind ? { kind: e.kind } : {}),
             ...(e.dice ? { dice: e.dice } : {}),
+            ...(e.stakes ? { stakes: e.stakes } : {}),
           },
         },
       };
@@ -298,7 +393,11 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
     }
     case "combat.started": {
       const order = [...e.order].sort((a, b) => b.initiative - a.initiative);
-      return { ...s, combat: { round: 1, turn: 0, order, budget: freshTurn(), stances: {} } };
+      return {
+        ...s,
+        departure: null,
+        combat: { round: 1, turn: 0, order, budget: freshTurn(), stances: {} },
+      };
     }
     case "turn.advanced": {
       if (!s.combat || s.combat.order.length === 0) return s;
@@ -313,7 +412,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         const keep = list.filter(
           (x) =>
             !(id === was && (x === "disengaged" || x === "sneaked")) &&
-            !(id === now && (x === "dodging" || x === "reacted")),
+            !(id === now && (x === "dodging" || x === "reacted" || x === "shielded")),
         );
         if (keep.length) stances[id] = keep;
       }
@@ -329,7 +428,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
       };
     }
     case "combat.ended":
-      return { ...s, combat: null };
+      return { ...s, combat: null, reaction: null };
     case "damage.applied":
       return withCombatant(s, e.targetId, (c) => {
         const opts: Parameters<typeof applyDamage>[2] = { critical: Boolean(e.critical) };

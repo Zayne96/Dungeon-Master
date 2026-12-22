@@ -102,6 +102,26 @@ describe("game server", () => {
     again.server.close();
   });
 
+  it("holds the story until the players are ready", async () => {
+    const res = await post("/api/campaigns", { name: "Mill", heroes: [hero], gather: true });
+    const { id } = (await res.json()) as { id: string };
+    const types = async () =>
+      (
+        (await (await fetch(`${base}/api/campaigns/${id}`)).json()) as {
+          events: { type: string }[];
+        }
+      ).events.map((e) => e.type);
+    expect(await types()).not.toContain("narration");
+    const party = (move: unknown) => post(`/api/campaigns/${id}/party`, { move });
+    expect((await party({ type: "dance" })).status).toBe(400);
+    // A tap that arrives after the question is settled changes nothing.
+    expect((await party({ type: "agree", characterIds: ["pc-1"] })).status).toBe(200);
+    expect(await types()).not.toContain("departure.agreed");
+    expect((await party({ type: "ready", characterIds: ["pc-1"], on: true })).status).toBe(200);
+    await until(async () => (await types()).includes("narration"));
+    expect(await types()).toContain("story.begun");
+  });
+
   it("rejects bad input", async () => {
     expect((await post("/api/campaigns", { name: "" })).status).toBe(400);
     expect((await fetch(`${base}/api/campaigns/zzzz`)).status).toBe(404);

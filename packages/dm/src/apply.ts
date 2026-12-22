@@ -56,6 +56,7 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
   const exists = (id: string) => Boolean(s.party[id] || monsters[id]);
   let reqN = 0;
   let chapter = s.chapter ?? 0;
+  let stirred = s.danger ?? 0;
   // The board foes arrive on: a scene set earlier in the same turn counts.
   let boardAt = s.scene?.map;
   let positions = s.positions;
@@ -99,6 +100,7 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           ...(skill ? { skill } : {}),
           dc: a.dc,
           mode: a.mode,
+          ...(a.stakes?.trim() ? { stakes: a.stakes.trim().slice(0, 120) } : {}),
         });
         break;
       }
@@ -436,6 +438,28 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           actor: "dm",
           kind: a.kind,
           characterIds: Object.keys(s.party),
+        });
+        break;
+      case "whisper":
+        if (!s.party[a.characterId] || !a.text.trim()) {
+          reject("unknown hero");
+          break;
+        }
+        events.push({
+          type: "whisper",
+          actor: "dm",
+          characterId: a.characterId,
+          text: a.text.trim(),
+          ...(a.secret?.trim() ? { secret: a.secret.trim() } : {}),
+        });
+        break;
+      case "danger":
+        stirred = Math.max(0, Math.min(3, stirred + a.by));
+        events.push({
+          type: "danger.changed",
+          actor: "dm",
+          level: stirred,
+          ...(a.reason ? { reason: a.reason } : {}),
         });
         break;
       case "visited":

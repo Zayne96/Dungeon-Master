@@ -10,6 +10,8 @@ type Props = Parameters<typeof Board>[0] & {
   insets?: Insets;
   /** The mood of the Dungeon Master's latest words. */
   mood?: string | undefined;
+  /** Keep the camera on this square instead of on the heroes. */
+  look?: Pt | undefined;
 };
 
 /** Is WebGL there at all? Old or locked-down browsers get the flat board. */
@@ -26,7 +28,7 @@ export function Board3D(props: Props) {
   const [ok] = useState(webglOk);
   const [failed, setFailed] = useState(false);
   if (!ok || failed) {
-    const { insets: _insets, mood: _mood, ...flat } = props;
+    const { insets: _insets, mood: _mood, look: _look, ...flat } = props;
     return <Board {...flat} />;
   }
   return <Board3DInner {...props} onFail={() => setFailed(true)} />;
@@ -72,6 +74,7 @@ function Board3DInner({
   fit = false,
   insets,
   mood,
+  look,
   onFail,
 }: Props & { onFail: () => void }) {
   const host = useRef<HTMLDivElement>(null);
@@ -148,6 +151,7 @@ function Board3DInner({
         .map((id) => pos[id])
         .find(Boolean);
   const box = useMemo(() => {
+    if (look) return [look.x - 4, look.y - 3, look.x + 4, look.y + 3] as const;
     if (fit) {
       // Frame the people on the board, so the miniatures stay big enough to read.
       const shown = Object.entries(pos)
@@ -169,7 +173,7 @@ function Board3DInner({
       f.x + Math.floor(w / 2),
       f.y + Math.floor(h / 2),
     ] as const;
-  }, [fit, map, explored, pos, focus, compact, visible, state.party]);
+  }, [fit, map, explored, pos, focus, compact, visible, state.party, look]);
   useEffect(() => {
     engine.current?.setInsets(insets ?? { top: 0, right: 0, bottom: 0, left: 0 });
   }, [insets?.top, insets?.right, insets?.bottom, insets?.left]); // eslint-disable-line react-hooks/exhaustive-deps

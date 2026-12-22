@@ -2987,3 +2987,376 @@ body {
   font: 600 12.5px var(--font-body);
   background: rgba(8, 5, 3, 0.62);
 }
+
+/* ---------- Heroes to pick up and play ---------- */
+.ready-heroes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.ready-hero {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  padding: 0 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--parchment-50);
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 24%, #6a4526, #2a190e 62%, #180d07);
+  box-shadow: inset 0 0 0 1px rgba(201, 154, 59, 0.45);
+  cursor: pointer;
+}
+.ready-hero img {
+  width: 104px;
+  height: 104px;
+  object-fit: contain;
+}
+.ready-hero .display {
+  font-size: 1.08rem;
+  line-height: 1.15;
+}
+.ready-hero-kind {
+  font-size: 0.74rem;
+  color: var(--gold-300);
+}
+.ready-hero-pitch {
+  font-size: 0.88rem;
+  line-height: 1.25;
+  color: #e6d3ac;
+}
+.ready-hero[aria-pressed="true"] {
+  background: radial-gradient(ellipse at 50% 24%, #a4662c, #4a2410 62%, #2a120a);
+  box-shadow:
+    inset 0 0 0 3px var(--gold-300),
+    0 0 22px rgba(255, 180, 80, 0.45);
+}
+.join-sit {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  padding: 12px 0 6px;
+  background: linear-gradient(transparent, var(--parchment-100, #f1e3c2) 34%);
+}
+@media (max-width: 700px) {
+  .join-sit a {
+    display: none;
+  }
+  .ready-heroes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ready-hero img {
+    width: 84px;
+    height: 84px;
+  }
+}
+
+/* ---------- What the players settle among themselves ---------- */
+.ask {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 12px;
+  color: var(--parchment-50);
+  background: linear-gradient(180deg, rgba(48, 30, 18, 0.94), rgba(18, 11, 7, 0.96));
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 154, 59, 0.55),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.table-main > .ask {
+  margin-top: 12px;
+}
+.ask-text {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.3;
+  text-align: center;
+}
+.ask-title {
+  text-wrap: balance;
+  font-size: 1.25rem;
+  line-height: 1.15;
+  text-align: center;
+}
+.ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ask-yes,
+.ask-no {
+  display: inline-flex;
+  flex: 1 1 40%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  font: 700 1.04rem var(--font-body);
+  cursor: pointer;
+}
+.ask-yes {
+  color: #241406;
+  background: linear-gradient(180deg, #ffe9ae, #d6a546 60%, #b17f2a);
+}
+.ask-yes span {
+  display: grid;
+  text-align: left;
+}
+.ask-yes small {
+  font: 500 0.8rem var(--font-body);
+}
+.ask-no {
+  color: var(--parchment-50);
+  background: rgba(8, 5, 3, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(201, 154, 59, 0.45);
+}
+.ask button:disabled {
+  opacity: 0.5;
+}
+.ask-react {
+  background: linear-gradient(180deg, #7a1a10, #2a0906);
+  box-shadow:
+    inset 0 0 0 1px #ffb48a,
+    0 0 40px rgba(220, 60, 30, 0.45);
+}
+.ask-fuse {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ffe9ae, #ff8a4a);
+  transform-origin: left;
+}
+.seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  justify-content: center;
+}
+.seat {
+  display: grid;
+  justify-items: center;
+  max-width: 110px;
+  text-align: center;
+  line-height: 1.15;
+}
+.seat img {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #5a3a20, #170d07);
+  box-shadow: 0 0 0 2px rgba(201, 154, 59, 0.35);
+}
+.seat .small-caps {
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+.seat.ready img {
+  box-shadow:
+    0 0 0 3px var(--gold-300),
+    0 0 20px rgba(255, 190, 90, 0.65);
+}
+.seat.ready .small-caps {
+  opacity: 1;
+  color: var(--gold-300);
+}
+.ctl-rolling {
+  display: grid;
+  gap: 7px;
+}
+.ctl-rolling .ctl-roll {
+  width: 100%;
+}
+.ctl-tip.good {
+  color: #c8f0a8;
+}
+.ctl-plan-drop {
+  flex: 0 1 auto;
+}
+.danger-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 0.85rem var(--font-body);
+  color: #ffb39f;
+}
+.danger-pips i {
+  width: 9px;
+  height: 9px;
+  rotate: 45deg;
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px #ffb39f;
+}
+.danger-pips i.on {
+  background: #ff5a36;
+  box-shadow: 0 0 8px #ff5a36;
+}
+
+/* ---------- A note passed under the table ---------- */
+.whisper {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 2, 8, 0.72);
+}
+.whisper-note {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 400px);
+  max-height: 78dvh;
+  overflow-y: auto;
+  padding: 24px 22px 18px;
+  color: #22150c;
+  background:
+    linear-gradient(94deg, transparent 49.7%, rgba(90, 60, 25, 0.22) 50%, transparent 50.6%),
+    radial-gradient(ellipse at 40% 30%, #f6e9c8, #dcc38d);
+  box-shadow: 0 26px 60px #000;
+}
+.whisper-note > .small-caps {
+  color: #7a2a14;
+}
+.whisper-note p {
+  margin: 0;
+  font: 400 1.5rem/1.32 var(--font-hand, var(--font-flavour, serif));
+}
+.whisper-note button {
+  flex: 1 1 40%;
+  min-height: 48px;
+  border-radius: 8px;
+  font: 700 1rem var(--font-body);
+  cursor: pointer;
+}
+.whisper-keep {
+  border: 1px solid rgba(90, 50, 20, 0.5);
+  color: #4a2a14;
+  background: transparent;
+}
+.whisper-share {
+  border: 0;
+  color: #fff0d0;
+  background: linear-gradient(180deg, #8c2a18, #55120b);
+}
+.story-whisper {
+  padding-left: 12px;
+  border-left: 3px solid #6b3fa0;
+  font-style: italic;
+}
+.story-whisper .small-caps {
+  color: #8a5cc0;
+}
+
+/* ---------- The TV before the story, and what it tells the room ---------- */
+.tv-gather-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(8, 5, 3, 0.94) 22%, rgba(8, 5, 3, 0.55) 42%, transparent 62%),
+    linear-gradient(0deg, rgba(8, 5, 3, 0.9), transparent 30%);
+}
+.tv-gather-title {
+  position: absolute;
+  top: 9vh;
+  left: 4.5vw;
+  width: 40vw;
+  color: var(--parchment-100, #f1e3c2);
+}
+.tv-gather-title > .small-caps {
+  color: var(--gold-300);
+  letter-spacing: 0.2em;
+}
+.tv-gather-title h1 {
+  margin: 0.1em 0 0.25em;
+  font-size: clamp(2.4rem, 5.2vw, 6.5rem);
+  line-height: 1;
+}
+.tv-gather-title p {
+  max-width: 32em;
+  margin: 0 0 4vh;
+  font-size: clamp(1rem, 1.35vw, 1.8rem);
+  line-height: 1.4;
+}
+.tv-gather-join {
+  display: flex;
+  gap: 1.6vw;
+  align-items: center;
+}
+.tv-gather-join .tv-code {
+  font-size: clamp(2.6rem, 5vw, 6rem);
+  line-height: 1.1;
+  letter-spacing: 0.22em;
+  color: var(--gold-300);
+}
+.tv-gather-seats {
+  position: absolute;
+  right: 4vw;
+  bottom: 4vh;
+  left: 4.5vw;
+  display: grid;
+  gap: 1vh;
+  justify-items: center;
+  text-align: center;
+  color: var(--parchment-50);
+}
+.tv-gather-seats p {
+  margin: 0;
+  font-size: clamp(1rem, 1.4vw, 1.8rem);
+}
+.tv-gather-seats .seat {
+  max-width: 14vw;
+  font-size: clamp(0.95rem, 1.15vw, 1.5rem);
+}
+.tv-gather-seats .seat img {
+  width: clamp(56px, 5.6vw, 110px);
+  height: clamp(56px, 5.6vw, 110px);
+}
+.tv-gather-leave {
+  position: absolute;
+  top: 3vh;
+  right: 2vw;
+}
+.tv3d-ask,
+.tv3d-hush {
+  position: absolute;
+  bottom: 25vh;
+  left: 40%;
+  z-index: 3;
+  display: grid;
+  gap: 2px;
+  max-width: 50vw;
+  padding: 1.4vh 2vw;
+  border-radius: 12px;
+  text-align: center;
+  color: var(--parchment-50);
+  background: rgba(14, 9, 6, 0.92);
+  box-shadow: inset 0 0 0 1px var(--gold-500);
+  translate: -50% 0;
+}
+.tv3d-ask .display {
+  font-size: 1.5em;
+  color: var(--gold-300);
+}
+.tv3d-hush {
+  bottom: 38vh;
+  box-shadow: inset 0 0 0 1px #8a5cc0;
+}
+@media (max-width: 900px) {
+  .tv-gather-title,
+  .tv-gather-seats {
+    position: relative;
+    inset: auto;
+    width: auto;
+    padding: 16px;
+  }
+}

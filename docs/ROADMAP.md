@@ -51,7 +51,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 
 - Class features past level 3, subclass choice, level-up flow and feats
 - Utility spells outside combat are still told to the DM in words
-- Reactions other than opportunity attacks (Shield, Counterspell) are not played
+- Counterspell and other reactions beyond opportunity attacks, Shield, Uncanny Dodge and Guard are not played
 - One shared table log; no accounts (anyone on the network with the code can play)
 
 ## Extras beyond the brief
@@ -61,6 +61,9 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 - ✅ The phone board is a themed 3D diorama; pieces hop, wobble, lunge and topple; title cards for places and fights; a game speed setting
 - ✅ Full fights in code: action, bonus action and movement per turn; foes move, choose targets and make opportunity attacks
 - ✅ Ask the DM: recaps, hints and rules answers
+- ✅ Fast start: six ready heroes, a title scene on the TV, the story opens when the party is ready
+- ✅ Playing together: votes before leaving, planned turns, reactions, private whispers
+- ✅ Rolls with stakes: the price of failure and the odds shown first, and a friend can help
 - ✅ Claude as the DM on the link with your own key (optional)
 - ✅ TV overlay: initiative portraits, party cards, narration bar, join card
 

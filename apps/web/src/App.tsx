@@ -100,12 +100,12 @@ export function App() {
             >
               <Suspense fallback={<Loading />}>
                 {route.name === "home" && <Home />}
-                {route.name === "create" && <Creator />}
+                {route.name === "create" && <Creator join={route.join} />}
                 {route.name === "sheet" && <Sheet id={route.id} />}
                 {route.name === "library" && <Library />}
                 {route.name === "tables" && <Tables board={Boolean(route.board)} />}
                 {route.name === "table" && <Table id={route.id} />}
-                {route.name === "join" && <Join code={route.code} />}
+                {route.name === "join" && <Join code={route.code} hero={route.hero} />}
               </Suspense>
             </motion.div>
           </AnimatePresence>

@@ -191,3 +191,114 @@ describe("adventure books", () => {
     expect(foldCampaign(l.all()).chapter).toBe(2);
   });
 });
+
+describe("playing together", () => {
+  const two = () => {
+    const l = log();
+    l.append({
+      type: "party.joined",
+      actor: "system",
+      characterId: "pc2",
+      name: "Orsk",
+      maxHp: 14,
+      ac: 13,
+      level: 1,
+    });
+    return l;
+  };
+  const ask = (l: EventLog<GameEvent>, mode?: "disadvantage") =>
+    l.append({
+      type: "check.requested",
+      actor: "dm",
+      requestId: "r1",
+      characterId: "pc1",
+      label: "Perception",
+      kind: "check",
+      dc: 13,
+      stakes: "heard",
+      ...(mode ? { mode } : {}),
+    } as Parameters<typeof l.append>[0]);
+
+  it("gathers until the story begins", () => {
+    const l = new EventLog<GameEvent>();
+    l.append({ type: "campaign.created", actor: "system", name: "T", seed: 1, gather: true });
+    l.append({ type: "ready.changed", actor: "pc1", characterId: "pc1", on: true });
+    expect(foldCampaign(l.all())).toMatchObject({ gathering: true, ready: ["pc1"] });
+    l.append({ type: "ready.changed", actor: "pc1", characterId: "pc1", on: false });
+    expect(foldCampaign(l.all()).ready).toEqual([]);
+    l.append({ type: "story.begun", actor: "system" });
+    expect(foldCampaign(l.all()).gathering).toBe(false);
+  });
+
+  it("collects each voice once before leaving", () => {
+    const l = two();
+    l.append({
+      type: "departure.proposed",
+      actor: "pc1",
+      characterId: "pc1",
+      text: "On we go",
+      via: "text",
+      agreed: [],
+    });
+    l.append({ type: "departure.agreed", actor: "pc2", characterIds: ["pc2", "pc1"] });
+    expect(foldCampaign(l.all()).departure?.agreed).toEqual(["pc1", "pc2"]);
+    l.append({ type: "departure.closed", actor: "pc1", left: true });
+    expect(foldCampaign(l.all()).departure).toBeNull();
+  });
+
+  it("lets one friend help: advantage, or disadvantage undone", () => {
+    const l = two();
+    ask(l);
+    l.append({ type: "check.helped", actor: "pc1", requestId: "r1", characterId: "pc1" });
+    expect(foldCampaign(l.all()).pendingChecks.r1?.helpedBy).toBeUndefined();
+    l.append({ type: "check.helped", actor: "pc2", requestId: "r1", characterId: "pc2" });
+    expect(foldCampaign(l.all()).pendingChecks.r1).toMatchObject({
+      helpedBy: ["pc2"],
+      mode: "advantage",
+      stakes: "heard",
+    });
+    const hard = two();
+    ask(hard, "disadvantage");
+    hard.append({ type: "check.helped", actor: "pc2", requestId: "r1", characterId: "pc2" });
+    expect(foldCampaign(hard.all()).pendingChecks.r1?.mode).toBe("normal");
+  });
+
+  it("keeps danger between 0 and 3", () => {
+    const l = log();
+    l.append({ type: "danger.changed", actor: "dm", level: 9 });
+    expect(foldCampaign(l.all()).danger).toBe(3);
+    l.append({ type: "danger.changed", actor: "dm", level: -2 });
+    expect(foldCampaign(l.all()).danger).toBe(0);
+  });
+
+  it("holds a blow until someone steps in or everyone declines", () => {
+    const l = two();
+    const offer = () =>
+      l.append({
+        type: "reaction.offered",
+        actor: "g1",
+        requestId: "x",
+        foeId: "g1",
+        targetId: "pc1",
+        amount: 5,
+        attack: "Scimitar",
+        options: [
+          { characterId: "pc1", kind: "shield" },
+          { characterId: "pc2", kind: "guard" },
+        ],
+        rest: { left: 0, ranged: false, moved: false, total: 0, landed: 0 },
+      });
+    const answer = (characterId: string, kind: "guard" | null, requestId = "x") =>
+      l.append({ type: "reaction.answered", actor: characterId, requestId, characterId, kind });
+    offer();
+    answer("pc1", null, "old");
+    expect(foldCampaign(l.all()).reaction?.options).toHaveLength(2);
+    answer("pc1", null);
+    expect(foldCampaign(l.all()).reaction?.options).toHaveLength(1);
+    answer("pc2", null);
+    expect(foldCampaign(l.all()).reaction).toBeNull();
+    offer();
+    answer("pc2", "guard");
+    expect(foldCampaign(l.all()).reaction).toBeNull();
+  });
+});

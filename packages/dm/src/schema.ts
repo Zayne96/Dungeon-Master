@@ -20,6 +20,8 @@ const requestCheck = z.object({
   dc: z.number().int().min(1).max(40),
   label: z.string(),
   mode: z.enum(["normal", "advantage", "disadvantage"]),
+  /** What a failure would cost, in a few words the players see before they roll. */
+  stakes: z.string().optional(),
 });
 
 const requestRoll = z.object({
@@ -166,6 +168,22 @@ const spend = z.object({
   reason: z.string(),
 });
 
+/** Something only this hero notices, remembers or suspects. Only their phone shows it. */
+const whisper = z.object({
+  type: z.literal("whisper"),
+  characterId: z.string(),
+  text: z.string(),
+  /** The fact behind the whisper, if telling the others would reveal one. */
+  secret: z.string().optional(),
+});
+
+/** Trouble the party stirs up (positive) or shakes off (negative). */
+const danger = z.object({
+  type: z.literal("danger"),
+  by: z.number().int().min(-3).max(3),
+  reason: z.string(),
+});
+
 export const dmActionSchema = z.discriminatedUnion("type", [
   requestCheck,
   requestRoll,
@@ -187,6 +205,8 @@ export const dmActionSchema = z.discriminatedUnion("type", [
   visited,
   grantAdvantage,
   spend,
+  whisper,
+  danger,
 ]);
 
 export const dmTurnSchema = z.object({

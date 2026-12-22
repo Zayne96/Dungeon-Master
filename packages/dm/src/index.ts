@@ -8,4 +8,5 @@ export * from "./orchestrator.js";
 export * from "./waiting.js";
 export * from "./board.js";
 export * from "./combat.js";
+export * from "./party.js";
 export * from "./explore.js";

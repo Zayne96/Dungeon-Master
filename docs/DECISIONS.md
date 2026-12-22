@@ -166,3 +166,23 @@ Lux on the first top-down board: "boring", "chess", "a cheap miniclip game". It 
 - **Board sounds** are synthesised (no files) and made only by a screen that has no TV beside it, or by the TV.
 - **The buttons wait for the DM's answer** (`owedTo` in `Controller.tsx`), so an eager second tap can't repeat an action. After 8 seconds they open again.
 - **Saved stores live in `stores.ts`.** `tables.ts` loads with its screens, after the saves are read, so the list of tables started empty on every visit and a refresh lost the game. `createPersistedStore` now throws if a store is created too late.
+
+### 2026-12-22: A minute to the table
+
+Six ready heroes (`packages/content/src/packs/ready-heroes.ts`, level 3, original names and SRD rules) can be taken straight from the join page. Making your own still works and returns to the table it was started from (`#/create/CODE`). A hosted or server table opens gathering (`campaign.created.gather`): the TV shows a title scene by a campfire, and the DM is silent until every player is ready or somebody opens the story without the rest. A table on one device skips this. The campfire is drawn by the client only and is never part of the story's events.
+
+### 2026-12-22: The party decides together
+
+Leaving a place asks the other players. One "not yet" ends the question, and after 12 seconds without an answer the party may go on without the silent ones, so an absent player can't hold the table. A player who runs several heroes is asked once. On somebody else's turn the action buttons make a plan; it is kept on that phone and still needs a tap, because the board may have changed.
+
+### 2026-12-22: Reactions hold the blow for nine seconds
+
+When a hero could answer a hit that matters (it would drop them or take a good share of their hit points), the blow waits: Shield (wizards and sorcerers with a spell slot left), Uncanny Dodge (rogues of level 5 and up), and Guard. Lighter hits just land, so fights keep moving. **Guard is a house rule**: a friend within 5 feet takes the damage instead, so that every class has something to do on a foe's turn. No answer lets the blow land.
+
+### 2026-12-22: Failure costs something, and says so first
+
+Checks carry `stakes`, shown with the target number and the odds before the roll. A failure makes noise (danger, 0 to 3, which makes the next fight harder and then resets), hurts, or puts a foe on guard. A near miss (3 or less) or a second try succeeds at that price, so the story never stops on a die. One friend can lend a hand for advantage.
+
+### 2026-12-22: Whispers are private by courtesy
+
+A whisper goes to one hero, and only that player's phone shows it. The event itself reaches every phone, which hides it, because the table shares one log. That is fine among friends; real secrecy would need per-player event streams.

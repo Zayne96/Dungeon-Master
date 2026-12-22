@@ -34,6 +34,9 @@ import { useAmbience } from "../state/ambience";
 import { browserNarrator, narrateEvents, useStoryteller, useSpeechInput } from "../state/voice";
 import { defaultToken, initialsOf } from "./creator-logic";
 import { Controller } from "./Controller";
+import { curly } from "../state/quotes";
+import { campOf } from "../state/camp";
+import { PartyPrompts, WhisperCard, useWhisper } from "../components/PartyPrompts";
 
 export function HpBar({ c }: { c: Combatant }) {
   const pct = Math.max(0, Math.min(1, c.hp.current / Math.max(1, c.hp.max)));
@@ -77,7 +80,7 @@ export function StoryLine({
           {fresh ? (
             <InkReveal text={e.text} className="flavour" />
           ) : (
-            <p className="flavour">{e.text}</p>
+            <p className="flavour">{curly(e.text)}</p>
           )}
         </div>
       );
@@ -117,6 +120,13 @@ export function StoryLine({
         </div>
       );
     }
+    case "whisper":
+      return (
+        <div className="story-whisper">
+          <span className="small-caps">Only {nameOf(e.characterId)} knows</span>
+          <p className="flavour">{curly(e.text)}</p>
+        </div>
+      );
     case "scene.set":
       return (
         <div className="story-scene">
@@ -307,7 +317,8 @@ export function Table({ id }: { id: string }) {
   );
   const settings = settingsStore.use();
   const [inviteOpen, setInviteOpen] = useState(false);
-  const s = snap.state;
+  const [refused, setRefused] = useState<string | null>(null);
+  const s = useMemo(() => campOf(snap.state), [snap.state]);
   const events = useMemo(() => liveEvents(snap.events), [snap.events]);
   const nameOf = useCallback(
     (cid: string) =>
@@ -380,6 +391,7 @@ export function Table({ id }: { id: string }) {
       }
   }, [myUrgentMove, waiting.key, waiting.reason, meta]);
 
+  const { whisper, putAway } = useWhisper(s, meta?.heroIds ?? []);
   const feedEnd = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Braces matter: newer browsers return a promise from scrollIntoView.
@@ -606,9 +618,11 @@ export function Table({ id }: { id: string }) {
           style={controller || (view === "map" && map) ? { display: "none" } : undefined}
         >
           <div className="story-feed" aria-live="polite">
-            {events.map((e, i) => (
-              <StoryLine key={e.id} e={e} fresh={i >= freshFrom} nameOf={nameOf} />
-            ))}
+            {events.map((e, i) =>
+              e.type === "whisper" && !meta.heroIds.includes(e.characterId) ? null : (
+                <StoryLine key={e.id} e={e} fresh={i >= freshFrom} nameOf={nameOf} />
+              ),
+            )}
             <AnimatePresence>
               {snap.thinking && (
                 <motion.div
@@ -632,6 +646,33 @@ export function Table({ id }: { id: string }) {
             {snap.error}
           </p>
         )}
+        <PartyPrompts
+          state={s}
+          mine={meta.heroIds}
+          heroes={heroes}
+          nameOf={nameOf}
+          party={async (move) => setRefused(await client.party(move))}
+        />
+        {refused && <p className="tag red">{refused}</p>}
+        <AnimatePresence>
+          {whisper && (
+            <WhisperCard
+              key={whisper.id}
+              to={nameOf(whisper.characterId)}
+              text={whisper.text}
+              onKeep={() => putAway(whisper.id)}
+              onShare={() => {
+                putAway(whisper.id);
+                void client.say(
+                  whisper.characterId,
+                  `I tell the others: ${whisper.secret ?? whisper.text}`,
+                  "text",
+                  `share:${whisper.id}`,
+                );
+              }}
+            />
+          )}
+        </AnimatePresence>
         <AnimatePresence>
           {pending.map(([rid, p]) => (
             <motion.div
@@ -649,6 +690,13 @@ export function Table({ id }: { id: string }) {
                   {p.label}
                   {p.mode && p.mode !== "normal" ? ` (${p.mode})` : ""}
                 </div>
+                {(p.dc || p.stakes) && (
+                  <div className="muted">
+                    {[p.dc ? `Needs ${p.dc} or more` : "", p.stakes ?? ""]
+                      .filter(Boolean)
+                      .join(". ")}
+                  </div>
+                )}
               </div>
               <motion.button
                 className="btn primary"
@@ -662,7 +710,7 @@ export function Table({ id }: { id: string }) {
             </motion.div>
           ))}
         </AnimatePresence>
-        {!snap.thinking && waiting.kind !== "dm" && (
+        {!snap.thinking && !/dm|gather|vote|react/.test(waiting.kind) && (
           <div className={`waiting-line small-caps${myUrgentMove ? " mine" : ""}`}>
             {waiting.kind === "roll"
               ? `${waiting.heroIds.map(nameOf).join(" and ")} to roll`
@@ -676,7 +724,7 @@ export function Table({ id }: { id: string }) {
           heroIds={meta.heroIds}
           nameOf={nameOf}
           suggestions={suggestions}
-          disabled={snap.thinking || pending.length > 0}
+          disabled={snap.thinking || pending.length > 0 || Boolean(s.gathering || s.reaction)}
           turnId={turn?.id}
         />
       </div>
