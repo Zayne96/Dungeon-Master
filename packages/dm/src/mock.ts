@@ -55,14 +55,14 @@ const DEEDS: [RegExp, string, Check["ability"], string][] = [
     "Athletics",
   ],
   [/balance|tumble|dodge past|swing|squeeze/, "acrobatics", "dex", "Acrobatics"],
-  [/pick|unlock|disarm|pocket|steal/, "sleight-of-hand", "dex", "Sleight of Hand"],
+  [/pick|unlock|disarm|pocket|steal/, "sleightOfHand", "dex", "Sleight of Hand"],
   [/track|forage|hunt|find a path/, "survival", "wis", "Survival"],
   [/listen|hear|smell|watch|spot/, "perception", "wis", "Perception"],
   [/remember|recall|history|legend/, "history", "int", "History"],
   [/magic|rune|spell|arcane|sigil/, "arcana", "int", "Arcana"],
   [/pray|holy|shrine|god/, "religion", "int", "Religion"],
   [/read (him|her|them)|trust|lying|motive/, "insight", "wis", "Insight"],
-  [/animal|beast|horse|dog|wolf/, "animal-handling", "wis", "Animal Handling"],
+  [/animal|beast|horse|dog|wolf/, "animalHandling", "wis", "Animal Handling"],
 ];
 
 const check = (
@@ -71,6 +71,7 @@ const check = (
   skill: string,
   label: string,
   dc = 12,
+  stakes?: string,
 ): Check => ({
   type: "request_check",
   characterId: hero.id,
@@ -80,7 +81,13 @@ const check = (
   dc,
   label,
   mode: "normal",
+  ...(stakes ? { stakes } : {}),
 });
+
+/** What failing can cost, as the players read it before they roll. */
+const HEARD = "Fail, and something may hear you";
+const HURT = "Fail, and somebody gets hurt";
+const WARY = "Fail, and word gets around";
 
 const reached = (title: string) => `Reached ${plainTitle(title)}.`;
 const won = (title: string) => `Won the fight at ${plainTitle(title)}.`;
@@ -208,6 +215,13 @@ export class MockDm implements DmProvider {
 
     // Tapped on the board or the list: no guessing needed.
     const point = s.scene.points?.find((p) => p.id === said.pointId);
+    // Something only this hero knew, told to everyone
+    if (said.pointId?.startsWith("share:")) {
+      const w = s.whispers?.[said.pointId.slice("share:".length)];
+      const d = w?.secret ? undiscovered(s, sc).find((x) => x.text === w.secret) : undefined;
+      if (d) return this.reveal(input, d, `${hero.name} tells the others.`, ideas, hero.id);
+      return turn(`${hero.name} tells the others. Now you all know.`, [], ideas);
+    }
     if (point?.kind === "way") {
       const [, c, i] = point.id.split(":").map(Number);
       return this.arrive(input, book, { chapter: c!, scene: i! });
@@ -299,7 +313,16 @@ export class MockDm implements DmProvider {
           ],
           n,
         ),
-        [check(hero, ability, skill, label)],
+        [
+          check(
+            hero,
+            ability,
+            skill,
+            label,
+            12,
+            ability === "cha" ? WARY : this.stakes(input, book, at),
+          ),
+        ],
         [],
         "tense",
       );
@@ -350,18 +373,30 @@ export class MockDm implements DmProvider {
             "combat",
           );
     const find = undiscovered(s, sc)[0];
-    // A second try always gets there: a bad roll costs time, never the story.
-    if (!ok && find && s.scene?.visited?.includes("missed"))
-      return this.reveal(input, find, `It takes a while, but ${who} gets there.`, ideas, r.actor);
-    if (!ok)
+    // A bad roll always costs something, but never the story: a near miss or a
+    // second try gets there anyway, and pays for it.
+    if (!ok) {
+      const cost = this.cost(input, r);
+      const near =
+        r.result.kind === "d20" && r.result.dc !== undefined
+          ? r.result.dc - r.result.roll.total <= 3
+          : false;
+      if (find && (near || s.scene?.visited?.includes("missed"))) {
+        const t = this.reveal(input, find, `${who} gets there, at a price.`, ideas, r.actor);
+        return {
+          ...t,
+          narration: `${t.narration} ${cost.text}`,
+          mood: "tense",
+          actions: [...t.actions, ...cost.actions],
+        };
+      }
       return turn(
-        find
-          ? `${who} comes up short, but there is something here. A second pair of eyes might catch it.`
-          : `It doesn't come off, and ${who} is none the worse for trying.`,
-        find ? [{ type: "visited", pointId: "missed" }] : [],
+        `${find ? `${who} comes up short, though there is something here.` : `It doesn't come off for ${who}.`} ${cost.text}`,
+        [...(find ? [{ type: "visited", pointId: "missed" } as DmAction] : []), ...cost.actions],
         ideas,
         "tense",
       );
+    }
     if (find)
       return this.reveal(
         input,
@@ -376,6 +411,66 @@ export class MockDm implements DmProvider {
       ideas,
       "triumphant",
     );
+  }
+
+  /** What a failure here would put at risk, told before the roll. */
+  private stakes(input: DmInput, book: BookBrief, at: Place): string {
+    const s = input.state;
+    const ahead = book.chapters[at.chapter]?.scenes.some(
+      (x, i) => i > at.scene && x.encounters.length && !this.cleared(s, x.title),
+    );
+    return ahead && (s.danger ?? 0) < 3 ? HEARD : HURT;
+  }
+
+  /** The price of a failed roll: exactly what was at stake. Helpers share it. */
+  private cost(input: DmInput, r: RollEvent): { text: string; actions: DmAction[] } {
+    const s = input.state;
+    const asked = input.recent.find(
+      (e) => e.type === "check.requested" && e.requestId === r.answers,
+    );
+    const stakes = asked?.type === "check.requested" ? asked.stakes : undefined;
+    if (stakes === HEARD)
+      return {
+        text: pick(
+          [
+            "Something clatters away into the dark, and somewhere ahead a sound stops.",
+            "The noise carries. Whatever is ahead knows you are coming.",
+            "A board cracks like a whip. Far off, something answers.",
+          ],
+          s.eventCount,
+        ),
+        actions: [{ type: "danger", by: 1, reason: "You were heard" }],
+      };
+    if (stakes === WARY)
+      return {
+        text: "The mood turns cold. That will be talked about.",
+        actions: [{ type: "danger", by: 1, reason: "Word gets around" }],
+      };
+    if (stakes !== HURT) return { text: "No harm done, this time.", actions: [] };
+    const hurt = [r.actor, ...(r.helpedBy ?? [])].flatMap((id) => {
+      const p = s.party[id];
+      const n = Math.min((p?.hp.current ?? 0) - 1, 1 + (s.eventCount % 4));
+      return p && n > 0 ? [{ p, n }] : [];
+    });
+    if (!hurt.length) return { text: "It was a close thing.", actions: [] };
+    return {
+      text: `${pick(["A loose stone gives way.", "Something sharp was waiting there.", "The footing goes at the worst moment."], s.eventCount)} ${hurt.map(({ p, n }) => `${p.name} takes ${n}`).join(" and ")}.`,
+      actions: hurt.map(({ p, n }) => ({
+        type: "apply_damage",
+        targetId: p.id,
+        amount: n,
+        damageType: "bludgeoning",
+        source: "a bad turn of luck",
+      })),
+    };
+  }
+
+  /** The hero who is best at something the DM would check in secret. */
+  private keenest(input: DmInput, score: (h: HeroBrief) => number, least: number) {
+    const up = input.heroes.filter((h) => (input.state.party[h.id]?.hp.current ?? 0) > 0);
+    if (up.length < 2) return undefined;
+    const best = [...up].sort((a, b) => score(b) - score(a))[0]!;
+    return score(best) >= least ? best : undefined;
   }
 
   private reveal(
@@ -429,14 +524,16 @@ export class MockDm implements DmProvider {
         ideas.filter((x) => x !== "Look around"),
       );
     if (find.free) return this.reveal(input, find, "", ideas, hero.id, pointId);
+    const book = input.book ?? MILL;
+    const risk = this.stakes(input, book, placeOf(book, input.state));
     const inv = (hero.skills["investigation"] ?? 0) >= (hero.skills["perception"] ?? 0);
     return turn(
       `${hero.name} takes a careful look ${what}.`,
       [
         ...seen,
         inv
-          ? check(hero, "int", "investigation", "Investigation", 11)
-          : check(hero, "wis", "perception", "Perception", 11),
+          ? check(hero, "int", "investigation", "Investigation", 13, risk)
+          : check(hero, "wis", "perception", "Perception", 13, risk),
       ],
       [],
       "tense",
@@ -456,8 +553,25 @@ export class MockDm implements DmProvider {
     const s = input.state;
     const ch = book.chapters[at.chapter]!;
     const next = nextPlace(book, at);
+    // One of you may read more in a face than it means to show
+    const doubt =
+      /secret|disguis|pretend|pass(?:es)? off|\bfake|\blying|\blies\b|hiding/i.test(
+        `${npc.role} ${npc.description}`,
+      ) && !s.scene?.visited?.includes(`${pointId}:doubt`)
+        ? this.keenest(input, (h) => 10 + (h.skills["insight"] ?? 0), 12)
+        : undefined;
     const seen = (topic = ""): DmAction[] => [
       { type: "visited", pointId },
+      ...(doubt
+        ? [
+            {
+              type: "whisper",
+              characterId: doubt.id,
+              text: `${npc.name} is careful with their words. You are sure there is something they are not saying.`,
+            } as DmAction,
+            { type: "visited", pointId: `${pointId}:doubt` } as DmAction,
+          ]
+        : []),
       ...(topic ? [{ type: "visited", pointId: `${pointId}:${topic}` } as DmAction] : []),
     ];
     const short =
@@ -587,14 +701,31 @@ export class MockDm implements DmProvider {
     const foes = (this.cleared(s, sc?.title ?? "") ? [] : (sc?.encounters ?? [])).filter((e) =>
       input.bestiary.some((b) => b.id === e.monsterId),
     );
-    if (foes.length) actions.push(...this.muster(input, foes), { type: "start_combat" });
+    const danger = s.danger ?? 0;
+    if (foes.length) {
+      actions.push(...this.muster(input, foes, danger), { type: "start_combat" });
+      if (danger) actions.push({ type: "danger", by: -3, reason: "The fight is on you" });
+    } else if (!been && sc) {
+      // The sharpest eyes catch something, and it is theirs to share or keep
+      const eyes = this.keenest(input, (h) => h.passivePerception, 12);
+      const hint = undiscovered(s, sc)
+        .filter((d) => !d.free && !d.gold && !d.item)
+        .at(-1);
+      if (eyes && hint)
+        actions.push({
+          type: "whisper",
+          characterId: eyes.id,
+          text: `You notice something the others have missed. ${hint.text}`,
+          secret: hint.text,
+        });
+    }
     const after: CampaignState = {
       ...s,
       chapter: at.chapter,
       scene: { title, description: "" },
     };
     return turn(
-      `${opening && book !== MILL ? `${book.title}. ` : ""}${been ? `You are back at ${plainTitle(title)}.` : spoken}`,
+      `${opening && book !== MILL ? `${book.title}. ` : ""}${been ? `You are back at ${plainTitle(title)}.` : spoken}${foes.length && danger ? " They heard you coming, and they are ready." : ""}`,
       actions,
       foes.length ? [] : this.ideas(after, book, at),
       foes.length ? "combat" : opening ? "tense" : "calm",
@@ -602,7 +733,11 @@ export class MockDm implements DmProvider {
   }
 
   /** Brings on a scene's foes, fewer or weaker when the party is too small for them. */
-  private muster(input: DmInput, foes: { monsterId: string; count: number }[]): DmAction[] {
+  private muster(
+    input: DmInput,
+    foes: { monsterId: string; count: number }[],
+    danger = 0,
+  ): DmAction[] {
     const levels = Object.values(input.state.party).map((p) => p.level ?? 1);
     const cr = (id: string) => input.bestiary.find((b) => b.id === id)?.cr ?? "0";
     const list = foes.flatMap((f) =>
@@ -620,6 +755,9 @@ export class MockDm implements DmProvider {
         Math.min(1, Math.round(Math.sqrt(fair / load(list).adjustedXp) * 20) / 20),
       );
     }
+    // Foes who were warned fight harder; at full strength already, they bring a friend
+    if (danger && might < 1) might = Math.min(1, Math.round((might + danger * 0.05) * 20) / 20);
+    else if (danger >= 2 && list.length < 6) list.push(list.at(-1)!);
     const count = new Map<string, number>();
     for (const id of list) count.set(id, (count.get(id) ?? 0) + 1);
     return [...count].map(([monsterId, c]) => ({

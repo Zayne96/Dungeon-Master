@@ -5,6 +5,7 @@ export * from "./book-text.js";
 export * from "./book-layout.js";
 export { srdPack, SRD_ATTRIBUTION } from "./packs/srd.js";
 export { originalsPack } from "./packs/originals.js";
+export { READY_HEROES, takeReadyHero, type ReadyHero } from "./packs/ready-heroes.js";
 export { openAdventuresPack } from "./packs/open-adventures.js";
 
 import { parsePack, buildRuleset, type BuiltRuleset } from "./registry.js";

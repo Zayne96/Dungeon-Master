@@ -190,9 +190,17 @@ function describeEvent(e: GameEvent, state: CampaignState): string | null {
       if (e.result.kind === "d20") {
         const r = e.result;
         const outcome = r.success === undefined ? "" : r.success ? " SUCCESS" : " FAILURE";
-        return `${name(e.actor)} rolled ${e.label}: ${r.roll.total} (natural ${r.roll.natural})${r.dc !== undefined ? ` vs ${r.dc}` : ""}${outcome}${r.roll.isCritical ? " CRITICAL" : ""}${e.answers ? ` [answers ${e.answers}]` : ""}`;
+        return `${name(e.actor)} rolled ${e.label}: ${r.roll.total} (natural ${r.roll.natural})${r.dc !== undefined ? ` vs ${r.dc}` : ""}${outcome}${r.roll.isCritical ? " CRITICAL" : ""}${e.helpedBy?.length ? ` (helped by ${e.helpedBy.map(name).join(", ")})` : ""}${e.answers ? ` [answers ${e.answers}]` : ""}`;
       }
       return `${name(e.actor)} rolled ${e.label}: ${e.result.roll.total}${e.answers ? ` [answers ${e.answers}]` : ""}`;
+    case "check.requested":
+      return e.stakes
+        ? `You asked ${name(e.characterId)} for ${e.label}. At stake: ${e.stakes}`
+        : null;
+    case "whisper.shared": {
+      const w = state.whispers?.[e.whisperId];
+      return w ? `${name(w.characterId)} told the others what you whispered: ${w.text}` : null;
+    }
     case "damage.applied":
       return `${name(e.targetId)} took ${e.amount}${e.damageType ? ` ${e.damageType}` : ""} damage${e.source ? ` from ${e.source}` : ""}`;
     case "healed":
@@ -223,6 +231,14 @@ export function renderDmInput(input: DmInput, opts: { book?: boolean } = {}): st
   if (s.scene?.points?.length)
     lines.push(
       `Players can tap: ${s.scene.points.map((p) => `${p.label} (${p.kind}${s.scene!.visited?.includes(p.id) ? ", dealt with" : ""})`).join(", ")}`,
+    );
+  if (s.danger) lines.push(`Danger: ${s.danger} of 3`);
+  const told = Object.values(s.whispers ?? {})
+    .filter((w) => !w.shared)
+    .slice(-5);
+  if (told.length)
+    lines.push(
+      `Whispered, and not shared: ${told.map((w) => `to ${s.party[w.characterId]?.name ?? w.characterId}: ${w.text}`).join(" | ")}`,
     );
   lines.push("\n## Heroes");
   for (const h of input.heroes) {

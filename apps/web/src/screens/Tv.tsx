@@ -31,6 +31,8 @@ import {
   useTableClient,
   type TableMeta,
 } from "../state/tables";
+import { campOf, campfireOf } from "../state/camp";
+import { DangerPips, Seats, whereTo } from "../components/PartyPrompts";
 import { Captions } from "../components/Captions";
 import { PEER } from "../state/p2p";
 import { useAmbience } from "../state/ambience";
@@ -110,7 +112,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
   const snap = useSnapshot(client);
   const settings = settingsStore.use();
   const joinUrl = useJoinUrl(meta);
-  const s = snap.state;
+  const s = useMemo(() => campOf(snap.state), [snap.state]);
   const events = useMemo(() => liveEvents(snap.events), [snap.events]);
   const roster = snap.roster;
   const nameOf = useCallback(
@@ -157,6 +159,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
     [sceneMap],
   );
   const theme = useTheme(map, s.scene, s.name);
+  const fire = useMemo(() => campfireOf(map), [map]);
   const turn = currentTurn(s);
   const waiting = waitingOn(s, snap.thinking);
   const lastNarration = [...events].reverse().find((e) => e.type === "narration");
@@ -180,9 +183,95 @@ function TvTable({ meta }: { meta: TableMeta }) {
       ? `${waiting.heroIds.map(nameOf).join(" and ")} to roll`
       : waiting.kind === "turn"
         ? `${nameOf(waiting.heroIds[0]!)}'s turn`
-        : waiting.kind === "anyone"
-          ? "What do you do?"
-          : "";
+        : waiting.kind === "vote"
+          ? `${nameOf(s.departure!.by)} wants to ${whereTo(s)}`
+          : waiting.kind === "react"
+            ? `Will ${waiting.heroIds.map(nameOf).join(" or ")} step in?`
+            : waiting.kind === "anyone"
+              ? "What do you do?"
+              : "";
+
+  // Told to one player only: the screen says that it happened, not what it was
+  const [hush, setHush] = useState<string | null>(null);
+  const lastWhisper = [...events].reverse().find((e) => e.type === "whisper");
+  const heard = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const id = lastWhisper?.id ?? null;
+    if (heard.current === undefined && !events.length) return;
+    const fresh = heard.current !== undefined && id !== heard.current;
+    heard.current = id;
+    if (!fresh || lastWhisper?.type !== "whisper") return;
+    setHush(nameOf(lastWhisper.characterId));
+    const t = setTimeout(() => setHush(null), 5000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastWhisper?.id, events.length > 0]);
+  const asked = Object.values(s.pendingChecks)[0];
+
+  if (s.gathering)
+    return (
+      <div
+        className="tv tv3d tv-gather"
+        style={{ "--accent": theme.accent } as React.CSSProperties}
+      >
+        <div className="tv3d-stage">
+          {map && (
+            <Board
+              map={map}
+              state={s}
+              heroes={roster}
+              movable={[]}
+              stepsFor={() => 0}
+              onMove={() => {}}
+              fit
+              look={fire}
+              mood="camp"
+              insets={{
+                top: window.innerHeight * 0.05,
+                right: 0,
+                bottom: window.innerHeight * 0.18,
+                left: window.innerWidth * 0.4,
+              }}
+            />
+          )}
+        </div>
+        <div className="tv-gather-shade" aria-hidden="true" />
+        <section className="tv-gather-title">
+          <span className="small-caps">Tonight's tale</span>
+          <h1 className="display gilt">{meta.name}</h1>
+          {s.premise && <p className="flavour on-dark">{s.premise}</p>}
+          {joinUrl && (
+            <div className="tv-gather-join">
+              <QrCode text={joinUrl} size={168} label="Scan to join this table" />
+              <div>
+                <div className="small-caps">Scan with your phone, or enter</div>
+                <div className="display tv-code">{meta.code}</div>
+                <div className="tv-url">
+                  {joinUrl.replace(/^https?:\/\//, "").replace(/#.*$/, "")}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+        <footer className="tv-gather-seats">
+          {party.length ? (
+            <Seats s={s} heroes={roster} />
+          ) : (
+            <p className="flavour on-dark">The fire is lit. Who comes to sit by it?</p>
+          )}
+          {party.length > 0 && (
+            <p className="small-caps">
+              {waiting.heroIds.length
+                ? `Waiting for ${waiting.heroIds.map(nameOf).join(" and ")}`
+                : "Everyone is ready"}
+            </p>
+          )}
+        </footer>
+        <a className="btn small ghost tv-gather-leave" href={href({ name: "tables" })}>
+          Leave
+        </a>
+      </div>
+    );
 
   return (
     <div
@@ -219,6 +308,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
       <header className="tv3d-title">
         <h1 className="display gilt tv-title">{meta.name}</h1>
         {s.scene && <div className="flavour on-dark tv-scene">{s.scene.title}</div>}
+        {Boolean(s.danger) && !s.combat && <DangerPips level={s.danger!} />}
       </header>
 
       {s.combat && (
@@ -299,6 +389,38 @@ function TvTable({ meta }: { meta: TableMeta }) {
           </a>
         </div>
       </div>
+
+      <AnimatePresence>
+        {asked && !spotlight && (
+          <motion.div
+            className="tv3d-ask"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+          >
+            <span className="display">
+              {nameOf(asked.characterId)}: {asked.label}
+              {asked.dc ? `, ${asked.dc} or more` : ""}
+            </span>
+            <span className="flavour">
+              {asked.helpedBy?.length
+                ? `${asked.helpedBy.map(nameOf).join(" and ")} is helping. `
+                : ""}
+              {asked.stakes ? `${asked.stakes}.` : ""}
+            </span>
+          </motion.div>
+        )}
+        {hush && (
+          <motion.div
+            className="tv3d-hush flavour"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            The Dungeon Master leans over and whispers something to {hush}.
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <aside className="tv3d-side">
         {party.map((c) => {

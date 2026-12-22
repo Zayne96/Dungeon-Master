@@ -3,7 +3,9 @@ import { motion } from "motion/react";
 import { deriveSheet } from "@dnd/rules-engine";
 import { Frame, Divider } from "../components/Frame";
 import { HeroPicker } from "../components/HeroPicker";
-import { characterStore, packStore, useRuleset } from "../state/stores";
+import { takeReadyHero } from "@dnd/content";
+import { ReadyHeroes } from "../components/ReadyHeroes";
+import { characterStore, newId, packStore, saveCharacter, useRuleset } from "../state/stores";
 import { href, navigate } from "../state/router";
 import { createTable, deleteTable, hasClaude, tableStore, useGameServer } from "../state/tables";
 import { UploadBook } from "../components/UploadBook";
@@ -52,10 +54,12 @@ export function Tables({ board = false }: { board?: boolean }) {
     }
   });
   const [chosen, setChosen] = useState<string[]>(() => playable.slice(0, 4).map((h) => h.id));
+  /** One of the heroes that come with the game, to play as well as or instead of your own. */
+  const [ready, setReady] = useState<string | null>(null);
   const [where, setWhere] = useState<"local" | "host" | "server">(board ? "host" : "local");
   // Board mode: this screen is the TV / DM screen. Use the game server when there is one.
   useEffect(() => {
-    if (board && server.url) setWhere("server");
+    if (board) setWhere(server.url ? "server" : "host");
   }, [board, server.url]);
   // Only Claude can run a premise that has no adventure written for it.
   const improvises = where === "server" ? Boolean(server.dm?.startsWith("claude")) : hasClaude();
@@ -105,11 +109,15 @@ export function Tables({ board = false }: { board?: boolean }) {
     setBusy(true);
     setError(null);
     try {
+      const fresh = !board && ready ? takeReadyHero(ready, newId()) : null;
+      if (fresh) saveCharacter(fresh);
       const meta = await createTable({
         name: name.trim() || "An untitled adventure",
         premise,
         ...(book ? { bookId: book.id } : {}),
-        heroes: board ? [] : playable.filter((h) => chosen.includes(h.id)),
+        heroes: board
+          ? []
+          : [...playable.filter((h) => chosen.includes(h.id)), ...(fresh ? [fresh] : [])],
         server: where === "server" ? server.url : where === "host" ? PEER : null,
         packs,
         rules: ruleset,
@@ -229,179 +237,177 @@ export function Tables({ board = false }: { board?: boolean }) {
           </p>
         )}
         <Divider />
-        {heroes.length === 0 && !board ? (
-          <p className="flavour" style={{ textAlign: "center" }}>
-            Every tale needs a hero. <a href={href({ name: "create" })}>Forge one first.</a>
-          </p>
-        ) : (
-          <div style={{ display: "grid", gap: "1.2rem" }}>
+        <div style={{ display: "grid", gap: "1.2rem" }}>
+          <div>
+            <div className="small-caps muted" style={{ marginBottom: 6 }}>
+              Choose a tale, or write your own
+            </div>
+            <div className="card-grid">
+              {PREMISES.map((p, i) => (
+                <button
+                  key={p.title}
+                  className="choice-card"
+                  aria-pressed={!book && name === p.title}
+                  disabled={i > 0 && !improvises}
+                  onClick={() => {
+                    setBookId(null);
+                    setName(p.title);
+                    setPremise(p.text);
+                  }}
+                >
+                  <h3>{p.title}</h3>
+                  <p className="flavour">{p.text}</p>
+                  {i > 0 && !improvises && (
+                    <p className="muted" style={{ margin: 0 }}>
+                      Needs Claude as the DM. Add a key in the Library.
+                    </p>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+          {
             <div>
               <div className="small-caps muted" style={{ marginBottom: 6 }}>
-                Choose a tale, or write your own
+                Or play an adventure book
               </div>
               <div className="card-grid">
-                {PREMISES.map((p, i) => (
+                {books.map((b) => (
                   <button
-                    key={p.title}
+                    key={b.id}
                     className="choice-card"
-                    aria-pressed={!book && name === p.title}
-                    disabled={i > 0 && !improvises}
+                    aria-pressed={bookId === b.id}
                     onClick={() => {
-                      setBookId(null);
-                      setName(p.title);
-                      setPremise(p.text);
+                      setBookId(b.id);
+                      setName(b.title);
+                      setPremise(b.summary);
                     }}
                   >
-                    <h3>{p.title}</h3>
-                    <p className="flavour">{p.text}</p>
-                    {i > 0 && !improvises && (
-                      <p className="muted" style={{ margin: 0 }}>
-                        Needs Claude as the DM. Add a key in the Library.
-                      </p>
-                    )}
+                    <h3>{b.title}</h3>
+                    <p className="flavour">{b.summary}</p>
+                    <p className="muted" style={{ fontSize: "0.8rem", margin: 0 }}>
+                      {[
+                        `${b.chapters} ${b.chapters === 1 ? "chapter" : "chapters"}`,
+                        b.levels ? `levels ${b.levels}` : null,
+                        b.personal ? "your own copy" : b.license,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   </button>
                 ))}
               </div>
-            </div>
-            {
-              <div>
-                <div className="small-caps muted" style={{ marginBottom: 6 }}>
-                  Or play an adventure book
-                </div>
-                <div className="card-grid">
-                  {books.map((b) => (
-                    <button
-                      key={b.id}
-                      className="choice-card"
-                      aria-pressed={bookId === b.id}
-                      onClick={() => {
-                        setBookId(b.id);
-                        setName(b.title);
-                        setPremise(b.summary);
-                      }}
-                    >
-                      <h3>{b.title}</h3>
-                      <p className="flavour">{b.summary}</p>
-                      <p className="muted" style={{ fontSize: "0.8rem", margin: 0 }}>
-                        {[
-                          `${b.chapters} ${b.chapters === 1 ? "chapter" : "chapters"}`,
-                          b.levels ? `levels ${b.levels}` : null,
-                          b.personal ? "your own copy" : b.license,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-                {
-                  <UploadBook
-                    serverUrl={where === "server" ? server.url : null}
-                    claude={Boolean(server.dm?.startsWith("claude"))}
-                    onDone={(id, title) => {
-                      setBooksVersion((v) => v + 1);
-                      setBookId(id);
-                      setName(title);
-                      setJustUploaded(id);
-                    }}
-                  />
-                }
-                {book?.credit && (
-                  <p className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>
-                    {book.credit}
-                  </p>
-                )}
-              </div>
-            }
-            <div className="field">
-              <label htmlFor="t-name">Title</label>
-              <input
-                id="t-name"
-                className="ink-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="t-premise">
-                {book ? "Notes for the Dungeon Master" : "Premise for the Dungeon Master"}
-              </label>
-              <textarea
-                id="t-premise"
-                className="ink-textarea"
-                rows={3}
-                value={premise}
-                onChange={(e) => setPremise(e.target.value)}
-              />
-            </div>
-            {!board && (
-              <div>
-                <div className="small-caps muted" style={{ marginBottom: 6 }}>
-                  Heroes at the table
-                </div>
-                <HeroPicker
-                  heroes={heroes}
-                  ruleset={ruleset}
-                  chosen={chosen}
-                  onChange={setChosen}
+              {
+                <UploadBook
+                  serverUrl={where === "server" ? server.url : null}
+                  claude={Boolean(server.dm?.startsWith("claude"))}
+                  onDone={(id, title) => {
+                    setBooksVersion((v) => v + 1);
+                    setBookId(id);
+                    setName(title);
+                    setJustUploaded(id);
+                  }}
                 />
-              </div>
-            )}
+              }
+              {book?.credit && (
+                <p className="muted" style={{ fontSize: "0.8rem", marginTop: 6 }}>
+                  {book.credit}
+                </p>
+              )}
+            </div>
+          }
+          <div className="field">
+            <label htmlFor="t-name">Title</label>
+            <input
+              id="t-name"
+              className="ink-input"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="t-premise">
+              {book ? "Notes for the Dungeon Master" : "Premise for the Dungeon Master"}
+            </label>
+            <textarea
+              id="t-premise"
+              className="ink-textarea"
+              rows={3}
+              value={premise}
+              onChange={(e) => setPremise(e.target.value)}
+            />
+          </div>
+          {!board && (
             <div>
               <div className="small-caps muted" style={{ marginBottom: 6 }}>
-                Who runs the game
+                Heroes at the table
               </div>
-              <div className="card-grid">
-                {!board && (
-                  <button
-                    className="choice-card"
-                    aria-pressed={where === "local"}
-                    onClick={() => setWhere("local")}
-                  >
-                    <h3>Just this device</h3>
-                    <p className="flavour">Everyone plays here. Works offline, with no setup.</p>
-                  </button>
-                )}
-                <button
-                  className="choice-card"
-                  aria-pressed={where === "host"}
-                  onClick={() => setWhere("host")}
-                >
-                  <h3>This device, phones join</h3>
-                  <p className="flavour">
-                    This screen hosts the table and shows a room code; phones join with it from
-                    anywhere. Keep this page open while you play.
-                  </p>
-                </button>
-                <button
-                  className="choice-card"
-                  aria-pressed={where === "server"}
-                  disabled={!server.url}
-                  onClick={() => setWhere("server")}
-                  style={{ opacity: server.url ? 1 : 0.55 }}
-                >
-                  <h3>Game server</h3>
-                  <p className="flavour">
-                    {server.url
-                      ? `Found at ${server.url}. ${server.dm?.startsWith("claude") ? "Claude is the Dungeon Master." : "The scripted DM is running (add an API key for Claude)."} Phones and the TV join with a room code.`
-                      : "Not found. Start it with pnpm serve, or set its address in the Library."}
-                  </p>
-                </button>
-              </div>
+              <ReadyHeroes
+                ruleset={ruleset}
+                chosen={ready}
+                onPick={(id) => setReady(ready === id ? null : id)}
+              />
+              <p className="flavour" style={{ textAlign: "center" }}>
+                {heroes.length ? "Or bring your own, or " : "Or "}
+                <a href={href({ name: "create" })}>make a new one</a>.
+              </p>
+              <HeroPicker heroes={heroes} ruleset={ruleset} chosen={chosen} onChange={setChosen} />
             </div>
-            {error && <p className="tag red">{error}</p>}
-            <div style={{ textAlign: "center" }}>
-              <motion.button
-                className="btn primary"
-                disabled={busy || (board ? where === "local" : chosen.length === 0)}
-                onClick={() => void begin()}
-                whileTap={{ scale: 0.97 }}
+          )}
+          <div>
+            <div className="small-caps muted" style={{ marginBottom: 6 }}>
+              Who runs the game
+            </div>
+            <div className="card-grid">
+              {!board && (
+                <button
+                  className="choice-card"
+                  aria-pressed={where === "local"}
+                  onClick={() => setWhere("local")}
+                >
+                  <h3>Just this device</h3>
+                  <p className="flavour">Everyone plays here. Works offline, with no setup.</p>
+                </button>
+              )}
+              <button
+                className="choice-card"
+                aria-pressed={where === "host"}
+                onClick={() => setWhere("host")}
               >
-                {busy ? "Lighting the candles…" : board ? "Open the board" : "Take your seats"}
-              </motion.button>
+                <h3>This device, phones join</h3>
+                <p className="flavour">
+                  This screen hosts the table and shows a room code; phones join with it from
+                  anywhere. Keep this page open while you play.
+                </p>
+              </button>
+              <button
+                className="choice-card"
+                aria-pressed={where === "server"}
+                disabled={!server.url}
+                onClick={() => setWhere("server")}
+                style={{ opacity: server.url ? 1 : 0.55 }}
+              >
+                <h3>Game server</h3>
+                <p className="flavour">
+                  {server.url
+                    ? `Found at ${server.url}. ${server.dm?.startsWith("claude") ? "Claude is the Dungeon Master." : "The scripted DM is running (add an API key for Claude)."} Phones and the TV join with a room code.`
+                    : "Not found. Start it with pnpm serve, or set its address in the Library."}
+                </p>
+              </button>
             </div>
           </div>
-        )}
+          {error && <p className="tag red">{error}</p>}
+          <div style={{ textAlign: "center" }}>
+            <motion.button
+              className="btn primary"
+              disabled={busy || (board ? where === "local" : chosen.length === 0 && !ready)}
+              onClick={() => void begin()}
+              whileTap={{ scale: 0.97 }}
+            >
+              {busy ? "Lighting the candles…" : board ? "Open the board" : "Take your seats"}
+            </motion.button>
+          </div>
+        </div>
       </Frame>
     </div>
   );

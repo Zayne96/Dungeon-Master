@@ -24,11 +24,37 @@ export interface RollEvent extends EventBase {
     | { kind: "d20"; roll: D20Roll; dc?: number; success?: boolean };
   /** The roll was asked for by the DM (request id), so the DM loop can resume when it lands. */
   answers?: string;
+  /** Friends who lent a hand with the roll. */
+  helpedBy?: string[];
 }
 
 /** Short-lived combat states that are not conditions. */
 export type Stance =
-  "dodging" | "disengaged" | "hidden" | "helped" | "raging" | "reacted" | "sneaked";
+  "dodging" | "disengaged" | "hidden" | "helped" | "raging" | "reacted" | "sneaked" | "shielded";
+
+/** How a hero can answer a blow outside their own turn. */
+export type ReactionKind = "shield" | "uncanny-dodge" | "guard";
+
+export interface ReactionOption {
+  characterId: string;
+  kind: ReactionKind;
+}
+
+/** A blow that is about to land, held while the heroes who could answer it decide. */
+export interface HeldBlow {
+  requestId: string;
+  foeId: string;
+  targetId: string;
+  /** Damage if nobody steps in. */
+  amount: number;
+  damageType?: DamageType;
+  critical?: boolean;
+  /** Name of the attack. */
+  attack: string;
+  options: ReactionOption[];
+  /** The rest of the foe's turn, picked up once the blow is settled. */
+  rest: { left: number; ranged: boolean; moved: boolean; total: number; landed: number };
+}
 
 /** Somebody or something in a scene the players can choose to deal with. */
 export interface ScenePoint {
@@ -55,6 +81,8 @@ export type CampaignEventBody =
       premise?: string;
       /** The adventure book being played, if any (a campaign id from a content pack). */
       bookId?: string;
+      /** The table waits for its players: the story opens with "story.begun". */
+      gather?: boolean;
     }
   /** The party has moved on to a chapter of the adventure book (0-based). */
   | { type: "chapter.reached"; chapter: number; title?: string }
@@ -69,6 +97,38 @@ export type CampaignEventBody =
       passivePerception?: number;
     }
   | { type: "party.left"; characterId: string }
+  /** A player is ready (or not yet) for the story to open. */
+  | { type: "ready.changed"; characterId: string; on: boolean }
+  /** Everyone is here: the story opens. */
+  | { type: "story.begun" }
+  /** One hero wants the party to move on; the others are asked. */
+  | {
+      type: "departure.proposed";
+      characterId: string;
+      text: string;
+      via: "voice" | "text";
+      pointId?: string;
+      /** Heroes who agree from the start (the ones the same player runs). */
+      agreed: string[];
+    }
+  | { type: "departure.agreed"; characterIds: string[] }
+  /** The question is settled: the party leaves, or somebody wants to stay. */
+  | { type: "departure.closed"; left: boolean }
+  /** Something only one hero notices or knows. Only that player's phone shows it. */
+  | { type: "whisper"; characterId: string; text: string; secret?: string }
+  | { type: "whisper.shared"; whisperId: string }
+  /** A friend helps with a roll that is waiting. */
+  | { type: "check.helped"; requestId: string; characterId: string }
+  /** Trouble the party has stirred up, 0 to 3. The next fight is the worse for it. */
+  | { type: "danger.changed"; level: number; reason?: string }
+  | ({ type: "reaction.offered" } & HeldBlow)
+  /** `kind` is null when the hero lets the blow land. */
+  | {
+      type: "reaction.answered";
+      requestId: string;
+      characterId: string;
+      kind: ReactionKind | null;
+    }
   | {
       type: "narration";
       speaker: string;
@@ -127,6 +187,8 @@ export type CampaignEventBody =
       mode?: "normal" | "advantage" | "disadvantage";
       /** For kind "roll": the dice to roll, e.g. "1d8+3". */
       dice?: string;
+      /** What a failure would cost, told before the dice are thrown. */
+      stakes?: string;
     }
   | {
       type: "monster.spawned";

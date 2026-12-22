@@ -4,6 +4,7 @@
  * this class owns the GPU side and is told what changed.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { findPath, isPassable, tileAt, T, type GameMap, type Pt } from "@dnd/mapgen";
@@ -110,6 +111,17 @@ export interface Look {
 /** Exposure by kind of place and how well lit its plan says it is. */
 const EXPOSURE = { dark: 1.45, dim: 1.5, bright: 1.45 } as const;
 
+/** Tongues of fire: one tall, the rest leaning out around it. */
+function flameGeometry(): THREE.BufferGeometry {
+  const tongues = [0, 1, 2, 3, 4].map((i) => {
+    const tall = i ? 0.55 + (i % 2) * 0.16 : 1.05;
+    const g = new THREE.ConeGeometry(i ? 0.15 : 0.22, tall, 6).translate(0, tall / 2 - 0.35, 0);
+    const a = (i / 4) * Math.PI * 2;
+    return i ? g.rotateZ(-0.2).translate(0.17, 0, 0).rotateY(a) : g;
+  });
+  return mergeGeometries(tongues);
+}
+
 export class BoardEngine {
   readonly renderer: THREE.WebGLRenderer;
   readonly labels: CSS2DRenderer;
@@ -126,6 +138,8 @@ export class BoardEngine {
     pos: THREE.Vector3;
     owners: string[];
     halo: THREE.Sprite;
+    /** A campfire: bigger, and it dances. */
+    fire?: true;
     flame: THREE.Mesh;
   }[] = [];
   private lightPool: THREE.PointLight[] = [];
@@ -849,14 +863,53 @@ export class BoardEngine {
       statue: ["pillar_decorated", 0.6],
       altar: ["table_small_decorated_A", 0.9],
       well: ["keg", 1.1],
-      campfire: ["candle_triple", 1.6],
       table: ["table_long_decorated_A", 0.85],
       bookshelf: ["wall_shelves", 0.5],
       bed: ["bed_decorated", 0.8],
       crates: ["crates_stacked", 0.8],
       throne: ["chair", 1.5],
     };
+    const hearth = proc(
+      new THREE.DodecahedronGeometry(0.2, 0),
+      new THREE.MeshStandardMaterial({ color: 0x6a645e, roughness: 1, flatShading: true }),
+    );
+    const logs = proc(
+      new THREE.CylinderGeometry(0.1, 0.12, 1.15, 7),
+      new THREE.MeshStandardMaterial({ color: 0x3a2214, roughness: 1, flatShading: true }),
+    );
+    for (const f of m.features.filter((x) => x.type === "campfire")) {
+      const c = at(f.x, f.y);
+      const owners = [key(f.x, f.y)];
+      for (let i = 0; i < 11; i++) {
+        const a = (i / 11) * Math.PI * 2;
+        const q = 0.85 + hash(f.x, i, 90) * 0.5;
+        hearth.list.push({
+          m: M(
+            c.clone().add(new THREE.Vector3(Math.cos(a) * 0.82, 0.1, Math.sin(a) * 0.82)),
+            a * 3,
+            q,
+            q,
+            q,
+          ),
+          owners,
+        });
+      }
+      // Logs leaning on each other like a tent
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.4;
+        const lean = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, 0.72, "YXZ"));
+        logs.list.push({
+          m: new THREE.Matrix4().compose(
+            c.clone().add(new THREE.Vector3(Math.cos(a) * 0.34, 0.42, Math.sin(a) * 0.34)),
+            lean,
+            new THREE.Vector3(1, 1, 1),
+          ),
+          owners,
+        });
+      }
+    }
     for (const f of m.features) {
+      if (f.type === "campfire") continue;
       const [name, s] = featurePiece[f.type] ?? ["barrel_small", 1];
       put(name, M(at(f.x, f.y), hash(f.x, f.y, 30) * 6.28, s, s, s), [key(f.x, f.y)]);
       if (f.type === "chest" && hash(f.x, f.y, 31) < 0.5)
@@ -918,7 +971,13 @@ export class BoardEngine {
       });
 
     // Torches from the map's light sources
-    const torchSpots: { pos: THREE.Vector3; owners: string[] }[] = [];
+    const torchSpots: { pos: THREE.Vector3; owners: string[]; fire?: true }[] = m.features
+      .filter((f) => f.type === "campfire")
+      .map((f) => ({
+        pos: at(f.x, f.y).add(new THREE.Vector3(0, 0.75, 0)),
+        owners: [key(f.x, f.y)],
+        fire: true as const,
+      }));
     for (const l of m.lights) {
       const k = key(l.x, l.y);
       const c = at(l.x, l.y);
@@ -1038,7 +1097,7 @@ export class BoardEngine {
     const halo = haloTexture();
     for (const t of torchSpots) {
       const flame = new THREE.Mesh(
-        new THREE.SphereGeometry(0.13, 10, 8),
+        t.fire ? flameGeometry() : new THREE.SphereGeometry(0.13, 10, 8),
         new THREE.MeshBasicMaterial({ color: new THREE.Color(th.flame).lerp(WHITE, 0.45) }),
       );
       flame.position.copy(t.pos);
@@ -1052,7 +1111,7 @@ export class BoardEngine {
           depthWrite: false,
         }),
       );
-      sprite.scale.setScalar(3);
+      sprite.scale.setScalar(t.fire ? 5.5 : 3);
       sprite.position.copy(t.pos);
       this.world.add(flame, sprite);
       this.torches.push({ ...t, halo: sprite, flame });
@@ -1772,8 +1831,17 @@ export class BoardEngine {
         this.now.flame *
         (0.86 + 0.1 * Math.sin(t * 9 + i * 1.7) + 0.06 * Math.sin(t * 23 + i));
     });
-    for (const [i, tc] of this.torches.entries())
+    for (const [i, tc] of this.torches.entries()) {
       tc.halo.material.opacity = 0.45 + 0.1 * Math.sin(t * 11 + i);
+      if (tc.fire) {
+        tc.flame.scale.set(
+          1 + 0.09 * Math.sin(t * 8.3),
+          1 + 0.17 * Math.sin(t * 10.7) + 0.08 * Math.sin(t * 23),
+          1 + 0.09 * Math.sin(t * 7.1 + 2),
+        );
+        tc.flame.rotation.y = t * 0.8;
+      }
+    }
     // Miniatures
     for (const mi of this.minis.values()) {
       const mo = mi.motion;

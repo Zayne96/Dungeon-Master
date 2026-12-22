@@ -1,9 +1,10 @@
+import { curly } from "../state/quotes";
 import { motion, useReducedMotion } from "motion/react";
 import { pace, settingsStore } from "../state/stores";
 
 /** Text that bleeds onto the page word by word, like fresh ink. */
 export function InkReveal({
-  text,
+  text: raw,
   className,
   delay = 0,
   as = "p",
@@ -13,6 +14,7 @@ export function InkReveal({
   delay?: number;
   as?: "p" | "span" | "h1" | "h2";
 }) {
+  const text = curly(raw);
   const systemReduce = useReducedMotion();
   const { reducedMotion, gameSpeed } = settingsStore.use();
   const Tag = motion[as];

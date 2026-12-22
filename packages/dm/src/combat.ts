@@ -28,9 +28,12 @@ import {
   type D20Roll,
   type FaceSource,
   type GameEvent,
+  type HeldBlow,
   type Monster,
   type MonsterAction,
   type Rng,
+  type ReactionKind,
+  type ReactionOption,
   type RollMode,
   type Ruleset,
   type SheetAttack,
@@ -101,6 +104,8 @@ export interface TacticsInput {
   state: CampaignState;
   sheets: CharacterSheet[];
   rules: Ruleset;
+  /** Hold blows that heroes could answer until they do (see `resolveReaction`). */
+  reactions?: boolean;
 }
 
 /** A refusal the player can act on ("Too far away"), never a crash. */
@@ -1096,7 +1101,89 @@ const reachOf = (a: MonsterAction) => Number(/(\d+)/.exec(a.reach ?? "5")?.[1] ?
 const isRanged = (a: MonsterAction) => /range|\//.test(a.reach ?? "");
 const meleeOf = (m: Monster) => m.actions.find((a) => a.attackBonus !== undefined && !isRanged(a));
 
-/** One monster attack against a hero. Returns the damage dealt (0 for a miss). */
+interface Blow {
+  amount: number;
+  damageType?: MonsterAction["damageType"];
+  critical: boolean;
+  /** What the attack roll came to. */
+  reached: number;
+}
+
+/** Rage and blood both take the edge off a blow. */
+function soak(d: Draft, input: TacticsInput, heroId: string, n: number, damageType?: string) {
+  const race = input.sheets.find((x) => x.character.id === heroId)?.race;
+  const weapon = /slashing|piercing|bludgeoning/.test(damageType ?? "");
+  const halved =
+    (has(d.state, heroId, "raging") && weapon) ||
+    (damageType && race?.resistances?.some((r) => r === damageType));
+  return halved ? Math.floor(n / 2) : n;
+}
+
+/** Rolls one monster attack against a hero. Null for a miss. Nothing is hurt yet. */
+function monsterSwing(
+  d: Draft,
+  input: TacticsInput,
+  foe: Combatant,
+  act: MonsterAction,
+  targetId: string,
+  rng: Rng,
+  ranged: boolean,
+): Blow | null {
+  const target = d.who(targetId);
+  const ac = target.ac + (has(d.state, targetId, "shielded") ? 5 : 0);
+  const might = foe.might ?? 1;
+  const m = attackRollMode(foe.conditions, target.conditions, {
+    ranged,
+    withinFive: !ranged,
+    extraDisadvantage: has(d.state, targetId, "dodging") || has(d.state, targetId, "hidden"),
+  });
+  const bonus = (act.attackBonus ?? 0) - Math.round((1 - might) * 4);
+  const r = rollD20({ modifier: bonus, mode: m.mode }, rng);
+  const hit = !r.isFumble && (r.isCritical || r.total >= ac);
+  d.push({
+    type: "roll",
+    actor: foe.id,
+    label: `Attack: ${act.name} vs ${target.name}`,
+    result: { kind: "d20", roll: r, dc: ac, success: hit },
+  });
+  if (!hit || !act.damage) return null;
+  const raw = roll(r.isCritical ? critNotation(act.damage) : act.damage, rng);
+  d.push({
+    type: "roll",
+    actor: foe.id,
+    label: `${act.name} damage${r.isCritical ? " (critical)" : ""}`,
+    result: { kind: "dice", roll: raw },
+  });
+  const n = Math.max(1, Math.round(raw.total * might));
+  return {
+    amount: soak(d, input, targetId, n, act.damageType),
+    ...(act.damageType ? { damageType: act.damageType } : {}),
+    critical: r.isCritical,
+    reached: r.total,
+  };
+}
+
+/** A blow lands. Returns the damage dealt. */
+function land(
+  d: Draft,
+  foe: Combatant,
+  attack: string,
+  targetId: string,
+  b: Pick<Blow, "amount" | "damageType"> & { critical?: boolean },
+): number {
+  d.push({
+    type: "damage.applied",
+    actor: "dm",
+    targetId,
+    amount: b.amount,
+    ...(b.damageType ? { damageType: b.damageType } : {}),
+    ...(b.critical ? { critical: true } : {}),
+    source: `${foe.name}'s ${attack}`,
+  });
+  return b.amount;
+}
+
+/** One monster attack nobody can answer. Returns the damage dealt (0 for a miss). */
 function monsterStrike(
   d: Draft,
   input: TacticsInput,
@@ -1106,48 +1193,188 @@ function monsterStrike(
   rng: Rng,
   ranged: boolean,
 ): number {
+  const blow = monsterSwing(d, input, foe, act, targetId, rng, ranged);
+  return blow ? land(d, foe, act.name, targetId, blow) : 0;
+}
+
+/**
+ * Who could answer a blow: a caster's Shield, a rogue's Uncanny Dodge, or a
+ * friend beside the target who takes it for them. Only blows that matter are
+ * worth stopping the fight for.
+ */
+function answersTo(d: Draft, input: TacticsInput, targetId: string, b: Blow): ReactionOption[] {
+  const s = d.state;
   const target = d.who(targetId);
-  const might = foe.might ?? 1;
-  const m = attackRollMode(foe.conditions, target.conditions, {
-    ranged,
-    withinFive: !ranged,
-    extraDisadvantage: has(d.state, targetId, "dodging") || has(d.state, targetId, "hidden"),
-  });
-  const bonus = (act.attackBonus ?? 0) - Math.round((1 - might) * 4);
-  const r = rollD20({ modifier: bonus, mode: m.mode }, rng);
-  const hit = !r.isFumble && (r.isCritical || r.total >= target.ac);
+  const { pos } = fieldOf(s);
+  const fells = b.amount >= target.hp.current + target.hp.temp;
+  const able = (id: string) => {
+    const c = s.party[id];
+    return c && c.hp.current > 0 && !isIncapacitated(c.conditions) && !has(s, id, "reacted");
+  };
+  const out: ReactionOption[] = [];
+  const own = input.sheets.find((x) => x.character.id === targetId);
+  if (own && able(targetId) && (fells || b.amount >= target.hp.max / 5)) {
+    const ac = target.ac + (has(s, targetId, "shielded") ? 5 : 0);
+    if (
+      /^(wizard|sorcerer)$/.test(own.class.id) &&
+      !b.critical &&
+      !has(s, targetId, "shielded") &&
+      b.reached < ac + 5 &&
+      slotsOf(own, target).left.some((n) => n > 0)
+    )
+      out.push({ characterId: targetId, kind: "shield" });
+    if (own.class.id === "rogue" && own.level >= 5)
+      out.push({ characterId: targetId, kind: "uncanny-dodge" });
+  }
+  if (fells || b.amount >= target.hp.max / 3)
+    for (const p of standing(s)) {
+      if (p.id === targetId || !able(p.id) || p.hp.current <= b.amount) continue;
+      const a = pos[p.id];
+      const t = pos[targetId];
+      if (a && t && feetBetween(a, t) > 5) continue;
+      out.push({ characterId: p.id, kind: "guard" });
+    }
+  return out;
+}
+
+type Run = HeldBlow["rest"] & { answered?: boolean };
+
+/** Throws the strikes a foe has left, then ends its turn, unless a blow is held for an answer. */
+function strikes(
+  d: Draft,
+  input: TacticsInput,
+  foe: Combatant,
+  act: MonsterAction,
+  targetId: string,
+  run: Run,
+  rng: Rng,
+): NewEvent[] {
+  const target = d.who(targetId);
+  while (run.left > 0 && d.who(targetId).hp.current > 0) {
+    run.left--;
+    const blow = monsterSwing(d, input, foe, act, targetId, rng, run.ranged);
+    if (!blow) continue;
+    const options = input.reactions ? answersTo(d, input, targetId, blow) : [];
+    if (options.length) {
+      const { answered: _, ...rest } = run;
+      d.push({
+        type: "reaction.offered",
+        actor: foe.id,
+        requestId: `react-${d.state.eventCount}`,
+        foeId: foe.id,
+        targetId,
+        amount: blow.amount,
+        ...(blow.damageType ? { damageType: blow.damageType } : {}),
+        ...(blow.critical ? { critical: true } : {}),
+        attack: act.name,
+        options,
+        rest,
+      });
+      return d.events;
+    }
+    run.total += land(d, foe, act.name, targetId, blow);
+    run.landed++;
+  }
+  const down = d.who(targetId).hp.current <= 0;
+  const what = lower(act.name);
+  const { moved } = run;
+  const lead = moved ? `${foe.name} closes on ${target.name}. ` : "";
+  if (run.landed)
+    d.say(
+      `${lead}${moved ? "Its" : `${foe.name}'s`} ${what} hits ${moved ? "" : `${target.name} `}for ${run.total}${down ? `, and ${target.name} goes down!` : "."}`,
+    );
+  else if (!run.answered)
+    d.say(
+      `${lead}${moved ? "Its" : `${foe.name}'s`} ${what} misses${moved ? "" : ` ${target.name}`}.`,
+    );
+  d.push({ type: "turn.advanced", actor: foe.id });
+  return d.events;
+}
+
+/** A hero steps in, or lets the blow land; then the foe finishes its turn. */
+export function resolveReaction(
+  input: TacticsInput,
+  answer: { requestId: string; characterId: string; kind: ReactionKind | null },
+  rng: Rng = Math.random,
+): NewEvent[] {
+  const held = input.state.reaction;
+  if (!held || held.requestId !== answer.requestId)
+    throw new NotAllowed("Too late, the moment has passed.");
+  const mine = held.options.filter((o) => o.characterId === answer.characterId);
+  if (!mine.length || (answer.kind && !mine.some((o) => o.kind === answer.kind)))
+    throw new NotAllowed("You can't do that now.");
+  const d = new Draft(input.state);
+  const foe = d.who(held.foeId);
+  const target = d.who(held.targetId);
+  const hero = d.who(answer.characterId);
   d.push({
-    type: "roll",
-    actor: foe.id,
-    label: `Attack: ${act.name} vs ${target.name}`,
-    result: { kind: "d20", roll: r, dc: target.ac, success: hit },
+    type: "reaction.answered",
+    actor: hero.id,
+    requestId: held.requestId,
+    characterId: hero.id,
+    kind: answer.kind,
   });
-  if (!hit || !act.damage) return 0;
-  const raw = roll(r.isCritical ? critNotation(act.damage) : act.damage, rng);
-  d.push({
-    type: "roll",
-    actor: foe.id,
-    label: `${act.name} damage${r.isCritical ? " (critical)" : ""}`,
-    result: { kind: "dice", roll: raw },
-  });
-  let n = Math.max(1, Math.round(raw.total * might));
-  const race = input.sheets.find((x) => x.character.id === targetId)?.race;
-  const weapon = /slashing|piercing|bludgeoning/.test(act.damageType ?? "");
-  if (
-    (has(d.state, targetId, "raging") && weapon) ||
-    (act.damageType && race?.resistances?.includes(act.damageType))
-  )
-    n = Math.floor(n / 2);
-  d.push({
-    type: "damage.applied",
-    actor: "dm",
-    targetId,
-    amount: n,
-    ...(act.damageType ? { damageType: act.damageType } : {}),
-    ...(r.isCritical ? { critical: true } : {}),
-    source: `${foe.name}'s ${act.name}`,
-  });
-  return n;
+  // Somebody else may still step in
+  if (d.state.reaction) return d.events;
+  const act = input.rules.monsters[foe.monsterId ?? ""]?.actions.find(
+    (a) => a.name === held.attack,
+  );
+  const run: Run = { ...held.rest };
+  const what = lower(held.attack);
+  if (answer.kind) {
+    run.answered = true;
+    d.push({
+      type: "stance.changed",
+      actor: hero.id,
+      targetId: hero.id,
+      stance: "reacted",
+      on: true,
+    });
+  }
+  switch (answer.kind) {
+    case "shield": {
+      const sheet = input.sheets.find((x) => x.character.id === hero.id);
+      const level = sheet ? slotsOf(sheet, hero).left.findIndex((n) => n > 0) + 1 : 1;
+      d.push(
+        { type: "slot.spent", actor: hero.id, characterId: hero.id, level: Math.max(1, level) },
+        {
+          type: "stance.changed",
+          actor: hero.id,
+          targetId: hero.id,
+          stance: "shielded",
+          on: true,
+        },
+      );
+      d.say(`${hero.name} throws up a hand, and ${foe.name}'s ${what} breaks on a wall of light.`);
+      break;
+    }
+    case "uncanny-dodge": {
+      const n = land(d, foe, held.attack, hero.id, {
+        ...held,
+        amount: Math.floor(held.amount / 2),
+      });
+      d.say(`${hero.name} rolls with it. ${foe.name}'s ${what} does only ${n}.`);
+      break;
+    }
+    case "guard": {
+      const n = land(d, foe, held.attack, hero.id, {
+        ...held,
+        amount: soak(d, input, hero.id, held.amount, held.damageType),
+      });
+      d.say(
+        `${hero.name} steps in front of ${target.name} and takes ${foe.name}'s ${what} for them: ${n}.`,
+      );
+      break;
+    }
+    default:
+      run.total += land(d, foe, held.attack, target.id, held);
+      run.landed++;
+  }
+  if (!act) {
+    d.push({ type: "turn.advanced", actor: foe.id });
+    return d.events;
+  }
+  return strikes(d, input, foe, act, target.id, run, rng);
 }
 
 /** Plays the current monster's whole turn: shake off, close in, strike, and pass on. */
@@ -1183,9 +1410,9 @@ export function monsterTurn(input: TacticsInput, rng: Rng = Math.random): NewEve
   const visible = standing(d.state).filter((p) => !has(d.state, p.id, "hidden"));
   const prey = visible.length ? visible : standing(d.state);
   if (!prey.length || !stat) return done();
-  const strikes = stat.actions.filter((a) => a.attackBonus !== undefined);
+  const attacks = stat.actions.filter((a) => a.attackBonus !== undefined);
   const melee = meleeOf(stat);
-  const shot = strikes.find(isRanged);
+  const shot = attacks.find(isRanged);
   const times = (() => {
     const multi = stat.actions.find((a) => /multiattack/i.test(a.name))?.description ?? "";
     // A foe weakened for a small party gets a single attack
@@ -1194,7 +1421,7 @@ export function monsterTurn(input: TacticsInput, rng: Rng = Math.random): NewEve
   })();
 
   let target = prey[0]!;
-  let act: MonsterAction | undefined = strikes[0];
+  let act: MonsterAction | undefined = attacks[0];
   let ranged = false;
   let moved = false;
   if (f.map && here) {
@@ -1252,22 +1479,15 @@ export function monsterTurn(input: TacticsInput, rng: Rng = Math.random): NewEve
     d.say(`${foe.name} hisses and holds its ground.`);
     return done();
   }
-  let total = 0;
-  let landed = 0;
-  for (let i = 0; i < times && d.who(target.id).hp.current > 0; i++) {
-    const n = monsterStrike(d, input, foe, act, target.id, rng, ranged);
-    total += n;
-    if (n) landed++;
-  }
-  const down = d.who(target.id).hp.current <= 0;
-  const lead = moved ? `${foe.name} closes on ${target.name}. ` : "";
-  const what = lower(act.name);
-  d.say(
-    landed
-      ? `${lead}${moved ? "Its" : `${foe.name}'s`} ${what} hits ${moved ? "" : `${target.name} `}for ${total}${down ? `, and ${target.name} goes down!` : "."}`
-      : `${lead}${moved ? "Its" : `${foe.name}'s`} ${what} misses${moved ? "" : ` ${target.name}`}.`,
+  return strikes(
+    d,
+    input,
+    foe,
+    act,
+    target.id,
+    { left: times, ranged, moved, total: 0, landed: 0 },
+    rng,
   );
-  return done();
 }
 
 /* ---------- Turns that need nobody's say-so ---------- */
@@ -1282,7 +1502,7 @@ export function autoStep(
   rng: Rng = Math.random,
 ): NewEvent[] | null {
   const s = input.state;
-  if (!s.combat || Object.keys(s.pendingChecks).length) return null;
+  if (!s.combat || s.reaction || Object.keys(s.pendingChecks).length) return null;
   const d = new Draft(s);
   if (!livingFoes(s).length) {
     d.push({ type: "combat.ended", actor: "system" });

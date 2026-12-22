@@ -3,11 +3,13 @@
  * choose your heroes, take a seat. A device that already has a seat goes
  * straight back to it, which is also where turn reminders land.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Frame, Divider } from "../components/Frame";
 import { HeroPicker, isPlayable } from "../components/HeroPicker";
-import { characterStore, useRuleset } from "../state/stores";
+import { ReadyHeroes } from "../components/ReadyHeroes";
+import { characterStore, newId, useRuleset } from "../state/stores";
+import { takeReadyHero } from "@dnd/content";
 import { href, navigate } from "../state/router";
 import type { Character } from "@dnd/rules-engine";
 import { saveCharacter } from "../state/stores";
@@ -21,7 +23,8 @@ import {
 } from "../state/tables";
 import { PEER } from "../state/p2p";
 
-export function Join({ code: initial }: { code: string }) {
+/** `hero` was just made for this table: they sit down as soon as it is found. */
+export function Join({ code: initial, hero }: { code: string; hero?: string | undefined }) {
   const server = useGameServer();
   const heroes = characterStore.use();
   const { ruleset } = useRuleset();
@@ -29,6 +32,8 @@ export function Join({ code: initial }: { code: string }) {
   const [info, setInfo] = useState<RemoteTableInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
+  /** One of the six heroes that come with the game. */
+  const [ready, setReady] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Where the table lives: the game server, or a host device (PEER). */
   const [via, setVia] = useState<string | null>(null);
@@ -51,7 +56,7 @@ export function Join({ code: initial }: { code: string }) {
           if (!live) return;
           const seat = seatFor(where, i.id);
           // Already seated here: straight back to the table.
-          if (seat) return navigate({ name: "table", id: seat.id });
+          if (seat && !hero) return navigate({ name: "table", id: seat.id });
           setVia(where);
           setInfo(i);
           if (where === PEER) {
@@ -77,18 +82,17 @@ export function Join({ code: initial }: { code: string }) {
   const playable = everyone.filter((h) => isPlayable(h, ruleset));
   const seated = info?.heroes.map((h) => h.id) ?? [];
 
-  async function sit() {
+  async function sit(ids = chosen) {
     if (!via || !info) return;
     setBusy(true);
     setError(null);
     try {
       // Heroes picked from the closet come to this phone too, for their sheets.
-      for (const h of extra) if (chosen.includes(h.id)) saveCharacter(h);
-      const meta = await joinTable(
-        via,
-        info,
-        playable.filter((h) => chosen.includes(h.id)),
-      );
+      for (const h of extra) if (ids.includes(h.id)) saveCharacter(h);
+      const mine = playable.filter((h) => ids.includes(h.id));
+      const fresh = ready && !hero ? takeReadyHero(ready, newId()) : null;
+      if (fresh) saveCharacter(fresh);
+      const meta = await joinTable(via, info, fresh ? [...mine, fresh] : mine);
       navigate({ name: "table", id: meta.id });
     } catch (e) {
       setError((e as Error).message);
@@ -96,6 +100,15 @@ export function Join({ code: initial }: { code: string }) {
       setBusy(false);
     }
   }
+
+  // Fresh from the creator: no need to pick the hero you just made
+  const sat = useRef(false);
+  useEffect(() => {
+    if (!hero || !info || !via || sat.current || !heroes.some((h) => h.id === hero)) return;
+    sat.current = true;
+    void sit([hero]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hero, info, via, heroes]);
 
   return (
     <Frame>
@@ -141,29 +154,45 @@ export function Join({ code: initial }: { code: string }) {
                   At the table: {info.heroes.map((h) => h.name).join(", ")}
                 </p>
               )}
-              {playable.length === 0 ? (
-                <p className="flavour" style={{ textAlign: "center" }}>
-                  There are no heroes in the closet yet.{" "}
-                  <a href={href({ name: "create" })}>Forge one</a>, then come back to this page.
-                </p>
-              ) : (
+              <div>
+                <div className="small-caps muted" style={{ marginBottom: 6 }}>
+                  Pick a hero and play
+                </div>
+                <ReadyHeroes
+                  ruleset={ruleset}
+                  chosen={ready}
+                  onPick={(id) => {
+                    setReady(ready === id ? null : id);
+                    setChosen([]);
+                  }}
+                />
+              </div>
+              {playable.length > 0 && (
                 <div>
                   <div className="small-caps muted" style={{ marginBottom: 6 }}>
-                    Who will you play?
+                    Or one from the character closet
                   </div>
                   <HeroPicker
                     heroes={everyone}
                     ruleset={ruleset}
                     chosen={chosen}
-                    onChange={setChosen}
+                    onChange={(ids) => {
+                      setChosen(ids);
+                      setReady(null);
+                    }}
                     seated={seated}
                   />
                 </div>
               )}
-              <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <p className="flavour" style={{ textAlign: "center", margin: 0 }}>
+                Rather be somebody new?{" "}
+                <a href={href({ name: "create", join: code })}>Make your own hero</a>, and come
+                straight back here.
+              </p>
+              <div className="join-sit">
                 <motion.button
                   className="btn primary"
-                  disabled={busy || chosen.length === 0}
+                  disabled={busy || (chosen.length === 0 && !ready)}
                   onClick={() => void sit()}
                   whileTap={{ scale: 0.97 }}
                 >

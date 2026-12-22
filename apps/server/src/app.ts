@@ -9,12 +9,14 @@ import { existsSync, createReadStream, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
-import { deriveSheet, fixedFaces, type Character, type GameEvent } from "@dnd/rules-engine";
+import { deriveSheet, type Character, type GameEvent } from "@dnd/rules-engine";
 import { defaultRuleset, parsePack, type CampaignBook, type ContentPack } from "@dnd/content";
 import {
   GameTable,
   NotAllowed,
   heroActionSchema,
+  partyMoveSchema,
+  replayFaces,
   rollForRequest,
   waitingOn,
   type DmProvider,
@@ -69,6 +71,8 @@ const bodies = {
     tone: z.string().max(200).optional(),
     heroes: z.array(characterSchema).max(8).default([]),
     packs: z.array(z.unknown()).max(20).default([]),
+    /** Hold the story until the players say they are ready. */
+    gather: z.boolean().default(false),
   }),
   hero: z.object({ character: characterSchema }),
   say: z.object({
@@ -76,7 +80,10 @@ const bodies = {
     text: z.string().min(1).max(2000),
     via: z.enum(["voice", "text"]).default("text"),
     pointId: z.string().max(200).optional(),
+    /** Other heroes the same player runs: nobody has to ask them. */
+    speaksFor: z.array(z.string().max(80)).max(8).default([]),
   }),
+  party: z.object({ move: partyMoveSchema }),
   act: z.object({
     characterId: z.string(),
     action: heroActionSchema,
@@ -144,6 +151,7 @@ export function createGameServer(opts: ServerOptions) {
       sheets: () => entry.meta.heroes.map((h) => deriveSheet(h, rules)),
       book: () => book,
       beat: 1700,
+      reactionWait: 9000,
       onThinking: (thinking) => broadcast(entry, { type: "dm", thinking }),
     });
     const entry: Live = { meta, table, sockets: new Set(), lastNudge: null, lastActor: null };
@@ -385,6 +393,7 @@ export function createGameServer(opts: ServerOptions) {
           ...(body.tone ? { tone: body.tone } : {}),
           ...(body.premise ? { premise: body.premise } : {}),
           ...(book ? { bookId: book.id } : {}),
+          ...(body.gather ? { gather: true } : {}),
         },
         ...meta.heroes.map((h) => joinEvent(meta, h)),
       ]);
@@ -417,7 +426,7 @@ export function createGameServer(opts: ServerOptions) {
         const b = parse(bodies.say, body);
         if (!entry.table.state.party[b.characterId])
           throw new HttpError(400, "That hero is not at this table");
-        await entry.table.say(b.characterId, b.text, b.via, b.pointId, false);
+        await entry.table.say(b.characterId, b.text, b.via, b.pointId, false, b.speaksFor);
         entry.lastActor = b.characterId;
         kickDm(entry);
         return send(res, 202, { ok: true });
@@ -434,7 +443,7 @@ export function createGameServer(opts: ServerOptions) {
           entry.table.state,
           b.requestId,
           sheet,
-          b.faces?.length ? fixedFaces(...b.faces) : Math.random,
+          b.faces?.length ? replayFaces(b.faces) : Math.random,
         );
         if (e.length) await entry.table.append(e);
         entry.lastActor = p.characterId;
@@ -456,6 +465,12 @@ export function createGameServer(opts: ServerOptions) {
       case "move": {
         const b = parse(bodies.move, body);
         await entry.table.move(b.id, b.x, b.y, false);
+        kickDm(entry);
+        return send(res, 200, { ok: true });
+      }
+      case "party": {
+        const b = parse(bodies.party, body);
+        await entry.table.party(b.move, false);
         kickDm(entry);
         return send(res, 200, { ok: true });
       }

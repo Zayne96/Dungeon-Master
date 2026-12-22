@@ -292,6 +292,8 @@ const CALM: Grade = {
   edge: "rgba(5, 3, 2, 0.72)",
 };
 const MOODS: Record<string, Partial<Grade>> = {
+  /** The night before: moonlight, and one good fire. */
+  camp: { hemi: 0.5, key: 0.32, flame: 1.9, tint: 0x86a0e0, lean: 0.42, mist: 0.9 },
   tense: { hemi: 0.88, key: 0.95, mist: 1.15 },
   eerie: { hemi: 0.78, key: 0.85, flame: 0.85, tint: 0x7fd8b8, lean: 0.25, mist: 1.4 },
   sombre: { hemi: 0.78, key: 0.8, flame: 0.8, tint: 0x8fa0d8, lean: 0.3, mist: 1.2 },

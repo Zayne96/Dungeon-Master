@@ -21,6 +21,8 @@ import {
   attacksOf,
   besideSpot,
   canSecondWind,
+  cannotHelp,
+  chanceOf,
   castable,
   feetLeft,
   healingItem,
@@ -38,14 +40,23 @@ import {
   spellBlocked,
   tacticalTip,
   type HeroAction,
+  type PartyMove,
   type Waiting,
 } from "@dnd/dm";
 import { Diorama } from "../components/board3d/Diorama";
 import { useTheme } from "../components/board3d/stage";
 import { Moments } from "../components/Moments";
+import {
+  DangerPips,
+  PartyPrompts,
+  WhisperCard,
+  partyAsk,
+  useWhisper,
+} from "../components/PartyPrompts";
 import { SpeedPicker } from "../components/SpeedPicker";
 import { type BoardTap } from "../components/TopBoard";
 import { foeModel, folkModel, heroModel } from "../components/board3d/logic";
+import { curly } from "../state/quotes";
 import { pace } from "../state/stores";
 import { Icon } from "../components/Icon";
 import { href } from "../state/router";
@@ -65,6 +76,12 @@ type Panel =
   | { kind: "help"; hands?: boolean }
   | { kind: "more" };
 const MAIN: Panel = { kind: "main" };
+
+/** What a player means to do when their turn comes. */
+interface Plan {
+  action: HeroAction;
+  label: string;
+}
 
 const portrait = (model: string) => new URL(`./portraits/${model}.png`, document.baseURI).href;
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
@@ -170,6 +187,17 @@ export function Controller({
   const fighting = Boolean(s.combat);
   const myTurn = Boolean(turnId && turnId === heroId);
   const down = Boolean(c && c.hp.current <= 0);
+  // On somebody else's turn the same buttons make a plan instead
+  const planning = fighting && !myTurn && !down;
+  const [plan, setPlan] = useState<Plan | null>(null);
+  useEffect(() => {
+    if (!fighting) setPlan(null);
+  }, [fighting]);
+  const planTarget =
+    plan && "targetId" in plan.action && plan.action.targetId ? plan.action.targetId : null;
+  const planGone = Boolean(
+    planTarget && !s.party[planTarget] && !((s.monsters[planTarget]?.hp.current ?? 0) > 0),
+  );
   const myRolls = Object.entries(s.pendingChecks).filter(([, p]) =>
     meta.heroIds.includes(p.characterId),
   );
@@ -219,13 +247,30 @@ export function Controller({
     },
     [client, heroId, once],
   );
+  const describe = (a: HeroAction): string => {
+    const at =
+      "targetId" in a && a.targetId ? (a.targetId === heroId ? "myself" : nameOf(a.targetId)) : "";
+    if (a.type === "attack")
+      return `${sheet?.attacks.find((w) => w.itemId === a.weapon)?.name ?? "Attack"} on ${at}`;
+    if (a.type === "cast") return `${ruleset.spells[a.spellId]?.name ?? "A spell"} on ${at}`;
+    if (a.type === "item") return `${cap(a.item)} for ${at}`;
+    return at ? `${cap(a.type)} ${at}` : cap(a.type);
+  };
   const act = async (action: HeroAction) => {
+    if (planning) {
+      setPlan({ action, label: describe(action) });
+      setPanel(MAIN);
+      navigator.vibrate?.(8);
+      return;
+    }
     if (sending) return;
     setSending(true);
     setPage(null);
     setReading(false);
     const no = await client.act(heroId, action);
     setSending(false);
+    // A plan that no longer works is dropped, so its button never sits there dead
+    setPlan(null);
     if (no) return setToast(no);
     setPanel(MAIN);
     setStep(null);
@@ -269,6 +314,7 @@ export function Controller({
 
   const onTap = (t: BoardTap) => {
     if (reading) return setReading(false);
+    if (s.gathering) return;
     if (t.kind === "point") return void visit(t.point);
     if (t.kind === "creature") {
       setStep(null);
@@ -297,15 +343,16 @@ export function Controller({
   const spells = useMemo(() => (sheet ? castable(sheet, ruleset) : []), [sheet, ruleset]);
   const foes = Object.values(s.monsters).filter((m) => m.hp.current > 0);
   const foe = panel.kind === "foe" ? s.monsters[panel.id] : undefined;
-  const usedAction = budget?.action ? "Action used" : null;
-  const usedBonus = budget?.bonus ? "Bonus used" : null;
+  // What the turn has used up says nothing about your own next one
+  const usedAction = budget?.action && !planning ? "Action used" : null;
+  const usedBonus = budget?.bonus && !planning ? "Bonus used" : null;
   const kit = sheet ? itemsLeft(sheet, c) : [];
   const potion = kit.find((x) => healingItem(x.item));
 
   const spellChoice = (sp: Spell, foeId?: string): Choice => {
     const slot = slotFor(sp, slots.left);
     const spent = isBonusSpell(sp) ? usedBonus : usedAction;
-    const blocked = foeId ? spellBlocked(s, heroId, foeId, sp) : null;
+    const blocked = foeId && !planning ? spellBlocked(s, heroId, foeId, sp) : null;
     const target = foeId ? s.monsters[foeId] : undefined;
     const odds =
       target && caster
@@ -367,7 +414,7 @@ export function Controller({
           label: w.name,
           icon: plan.ranged ? "bow" : "sword",
           sub: `${odds}% · ${w.damage}${plan.approach ? ` · walk ${plan.approach.feet} ft` : ""}`,
-          no: usedAction ?? (plan.ok ? null : plan.why),
+          no: usedAction ?? (plan.ok || planning ? null : plan.why),
           worth: worth(odds, w.damage),
           run: () => void act({ type: "attack", targetId: foe.id, weapon: w.itemId }),
         };
@@ -606,10 +653,13 @@ export function Controller({
         ? myTurn
           ? "Your turn"
           : `${turnId ? nameOf(turnId) : "Someone"}'s turn`
-        : waiting.kind === "roll" && !myRolls.length
-          ? `${waiting.heroIds.map(nameOf).join(" and ")} to roll`
-          : (s.scene?.title ?? "The tale begins").replace(/^[A-Z]{1,2}\d{1,2}[a-z]?[.:]\s*/, "");
+        : s.gathering
+          ? "Before the story"
+          : waiting.kind === "roll" && !myRolls.length
+            ? `${waiting.heroIds.map(nameOf).join(" and ")} to roll`
+            : (s.scene?.title ?? "The tale begins").replace(/^[A-Z]{1,2}\d{1,2}[a-z]?[.:]\s*/, "");
 
+  const held = busy && !planning;
   const grid = (list: Choice[], cols: 2 | 3, last?: React.ReactNode) => (
     <div className={`ctl-grid cols-${cols}`}>
       {list.map((a) => (
@@ -617,8 +667,8 @@ export function Controller({
           key={a.key}
           className={`ctl-act${a.tone && !a.no ? ` ${a.tone}` : ""}`}
           // Refusals still answer a tap, with the reason
-          aria-disabled={Boolean(a.no) || busy}
-          onClick={() => (busy ? undefined : a.no ? setToast(a.no) : a.run())}
+          aria-disabled={Boolean(a.no) || held}
+          onClick={() => (held ? undefined : a.no ? setToast(a.no) : a.run())}
         >
           {a.face ? (
             <img src={a.face} alt="" className="ctl-act-face" />
@@ -634,6 +684,44 @@ export function Controller({
       {last}
     </div>
   );
+
+  // What the players settle among themselves comes before the DM's business
+  const ask = partyAsk(s, mine);
+  const prompts = {
+    state: s,
+    mine,
+    heroes,
+    nameOf,
+    party: async (move: PartyMove) => {
+      const no = await client.party(move);
+      if (no) setToast(no);
+    },
+  };
+  const odds = (p: CampaignState["pendingChecks"][string]) => {
+    const own = sheets.find((x) => x.character.id === p.characterId);
+    return own ? chanceOf(p, own) : null;
+  };
+  /** Who is helping with your roll, or who could. */
+  const helpers = (rid: string) => {
+    const p = s.pendingChecks[rid]!;
+    if (p.helpedBy?.length)
+      return <p className="ctl-tip good">{p.helpedBy.map(nameOf).join(" and ")} is helping you.</p>;
+    const able = Object.keys(s.party).filter((id) => !cannotHelp(s, rid, id));
+    const own = able.find((id) => mine.includes(id));
+    if (own)
+      return (
+        <button
+          className="ctl-back"
+          onClick={() => void prompts.party({ type: "help", requestId: rid, characterId: own })}
+        >
+          <Icon name="hand" size={18} /> {nameOf(own)} helps
+        </button>
+      );
+    return able.length ? (
+      <p className="ctl-tip">Ask {able.map(nameOf).join(" or ")} to lend a hand first.</p>
+    ) : null;
+  };
+  const { whisper, putAway } = useWhisper(s, mine);
 
   // The board runs behind everything; it needs to know what is covered
   const topRef = useRef<HTMLDivElement>(null);
@@ -670,16 +758,16 @@ export function Controller({
           heroes={heroes}
           heroId={heroId}
           speed={speed}
-          canWalk={!down && !busy && (!fighting || myTurn)}
+          canWalk={!s.gathering && !down && !busy && (!fighting || myTurn)}
           target={foe?.id ?? null}
           path={step?.path ?? null}
           onTap={onTap}
           insets={insets}
-          mood={words?.mood}
+          mood={s.gathering ? "camp" : words?.mood}
           sounds={meta.mode === "local"}
         />
       ) : (
-        <div className="ctl-empty flavour">{s.scene?.description ?? ""}</div>
+        <div className="ctl-empty flavour">{curly(s.scene?.description ?? "")}</div>
       )}
       <div className="ctl-shade" aria-hidden="true" />
       <div className="ctl-top" ref={topRef}>
@@ -749,7 +837,13 @@ export function Controller({
               <span className={feet > 0 ? "" : "off"}>{feet} ft</span>
             </span>
           ) : (
-            fighting && <span className="ctl-banner-aside">Round {s.combat!.round}</span>
+            <span className="ctl-banner-aside">
+              {fighting ? (
+                `Round ${s.combat!.round}`
+              ) : s.danger ? (
+                <DangerPips level={s.danger} />
+              ) : null}
+            </span>
           )}
         </div>
 
@@ -760,7 +854,7 @@ export function Controller({
           <span className="ctl-dm-words">
             {speaker && <span className="ctl-dm-who small-caps">{speaker}</span>}
             <span className="ctl-dm-text flavour">
-              {words?.text ?? "The tale is about to begin."}
+              {curly(words?.text ?? s.premise ?? "The tale is about to begin.")}
             </span>
           </span>
         </button>
@@ -786,32 +880,40 @@ export function Controller({
 
       <div className="ctl-bottom" ref={bottomRef}>
         <section className="ctl-dock" aria-label="What you can do">
-          {myRolls.length > 0 ? (
+          {ask && ask.kind !== "help" && !(ask.kind === "leave" && panel.kind !== "main") ? (
+            <PartyPrompts {...prompts} />
+          ) : myRolls.length > 0 ? (
             myRolls.slice(0, 1).map(([rid, p]) => (
-              <motion.button
-                key={rid}
-                className="ctl-roll"
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                whileTap={{ scale: 0.97 }}
-                disabled={sending}
-                onClick={() => void once(() => client.roll(rid))}
-              >
-                <span className="ctl-roll-die" aria-hidden="true">
-                  <Icon name="d20" size={34} />
-                </span>
-                <span className="ctl-roll-what">
-                  <span className="display">
-                    {p.kind === "roll" ? `Roll ${p.dice}` : `Roll ${p.label}`}
+              <div key={rid} className="ctl-rolling">
+                {p.stakes && <p className="ctl-tip">{p.stakes}.</p>}
+                <motion.button
+                  className="ctl-roll"
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  whileTap={{ scale: 0.97 }}
+                  disabled={sending}
+                  onClick={() => void once(() => client.roll(rid))}
+                >
+                  <span className="ctl-roll-die" aria-hidden="true">
+                    <Icon name="d20" size={34} />
                   </span>
-                  <span className="ctl-sub">
-                    {nameOf(p.characterId)}
-                    {p.dc ? ` needs ${p.dc} or more` : ""}
-                    {p.mode && p.mode !== "normal" ? ` · ${p.mode}` : ""}
+                  <span className="ctl-roll-what">
+                    <span className="display">
+                      {p.kind === "roll" ? `Roll ${p.dice}` : `Roll ${p.label}`}
+                    </span>
+                    <span className="ctl-sub">
+                      {nameOf(p.characterId)}
+                      {p.dc ? ` needs ${p.dc} or more` : ""}
+                      {odds(p) !== null ? ` · ${odds(p)}%` : ""}
+                      {p.mode && p.mode !== "normal" ? ` · ${p.mode}` : ""}
+                    </span>
                   </span>
-                </span>
-              </motion.button>
+                </motion.button>
+                {helpers(rid)}
+              </div>
             ))
+          ) : ask?.kind === "help" ? (
+            <PartyPrompts {...prompts} />
           ) : step ? (
             <>
               {risk.length > 0 && (
@@ -854,10 +956,8 @@ export function Controller({
                   </button>
                 )}
               </div>
-              {foe && !myTurn ? (
-                <p className="ctl-tip">
-                  {foe.name} is in your sights. You can strike on your turn.
-                </p>
+              {foe && down ? (
+                <p className="ctl-tip">You can't strike while you are down.</p>
               ) : (
                 <div className="ctl-dock-list">
                   {choices.length ? (
@@ -871,7 +971,27 @@ export function Controller({
           ) : fighting ? (
             myTurn && !down ? (
               <>
-                {tip && <p className="ctl-tip">{tip}</p>}
+                {plan && !budget?.action && (
+                  <div className="ctl-pair">
+                    <button
+                      className="ctl-back ctl-plan-drop"
+                      onClick={() => setPlan(null)}
+                      aria-label="Drop the plan"
+                    >
+                      {planGone ? "They have fallen" : "Change"}
+                    </button>
+                    {!planGone && (
+                      <button
+                        className="ctl-go"
+                        disabled={busy}
+                        onClick={() => void act(plan.action)}
+                      >
+                        <Icon name="sword" size={20} /> As planned: {plan.label}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {tip && !plan && <p className="ctl-tip">{tip}</p>}
                 {grid(
                   fightMain,
                   3,
@@ -892,8 +1012,13 @@ export function Controller({
                     ? c?.hp.stable
                       ? "You are out cold but stable. Healing gets you up."
                       : "You are down. Friends can use Help, a potion or a spell to get you up."
-                    : `${turnId ? nameOf(turnId) : "Someone"} is up. Tap a foe to plan your next move.`}
+                    : plan && !planGone
+                      ? `Your plan: ${plan.label}. It is ready when your turn comes.`
+                      : planGone
+                        ? "Your target has fallen. Plan again."
+                        : `${turnId ? nameOf(turnId) : "Someone"} is up. Plan your turn while you wait.`}
                 </p>
+                {planning && grid(fightMain, 3)}
                 <Order s={s} heroes={heroes} />
               </div>
             )
@@ -991,11 +1116,30 @@ export function Controller({
             >
               <div className="ctl-scroll-in">
                 {speaker && <span className="ctl-dm-who small-caps">{speaker}</span>}
-                <p className="flavour">{words.text}</p>
+                <p className="flavour">{curly(words.text)}</p>
               </div>
               <button className="ctl-dm-go">Continue</button>
             </motion.div>
           </motion.div>
+        )}
+        {whisper && !reading && !beat && !page && !typing && (
+          <WhisperCard
+            key={whisper.id}
+            to={nameOf(whisper.characterId)}
+            text={whisper.text}
+            onKeep={() => putAway(whisper.id)}
+            onShare={() => {
+              putAway(whisper.id);
+              void once(() =>
+                client.say(
+                  whisper.characterId,
+                  `I tell the others: ${whisper.secret ?? whisper.text}`,
+                  "text",
+                  `share:${whisper.id}`,
+                ),
+              );
+            }}
+          />
         )}
         {voice.listening && (
           <motion.div
@@ -1040,9 +1184,12 @@ export function Controller({
                 </>
               ) : (
                 <div className="ctl-story">
-                  {events.slice(-80).map((e) => (
-                    <StoryLine key={e.id} e={e} fresh={false} nameOf={nameOf} />
-                  ))}
+                  {events
+                    .slice(-80)
+                    .filter((e) => e.type !== "whisper" || mine.includes(e.characterId))
+                    .map((e) => (
+                      <StoryLine key={e.id} e={e} fresh={false} nameOf={nameOf} />
+                    ))}
                   <StoryEnd n={events.length} />
                 </div>
               )}
