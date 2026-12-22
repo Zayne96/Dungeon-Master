@@ -50,14 +50,17 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 ## Known gaps
 
 - Class features past level 3, subclass choice, level-up flow and feats
-- Spells are tracked but not yet cast from the table UI (the DM narrates them)
-- Movement allowance is per action in combat, not tracked across a turn
+- Utility spells outside combat are still told to the DM in words
+- Reactions other than opportunity attacks (Shield, Counterspell) are not played
 - One shared table log; no accounts (anyone on the network with the code can play)
 
 ## Extras beyond the brief
 
 - ✅ 3D tabletop (three.js, KayKit CC0 models): animated miniatures that walk, swing and fall; torchlight, shadows and fog of war
-- ✅ Phone controller with no page scrolling: Act, Map, Sheet, Kit and Story tabs, big buttons, one-tap attacks on a chosen foe
+- ✅ Phone controller on one screen: a top-down board with the actions that make sense now under it, odds on every attack, spells, items and a tip each turn
+- ✅ Full fights in code: action, bonus action and movement per turn; foes move, choose targets and make opportunity attacks
+- ✅ Ask the DM: recaps, hints and rules answers
+- ✅ Claude as the DM on the link with your own key (optional)
 - ✅ TV overlay: initiative portraits, party cards, narration bar, join card
 
 - ✅ Adventure books: two Creative Commons one-shots built in, and `pnpm import-adventure` for books you own

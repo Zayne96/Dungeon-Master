@@ -158,6 +158,7 @@ describe("GameTable with the scripted DM", () => {
       for (let i = 0; i < 120 && t.state.combat; i++) {
         const pending = Object.keys(t.state.pendingChecks);
         if (pending.length) await t.rollPending(pending[0]!, sheet, () => 11);
+        else if (t.state.combat.budget?.action) await t.say("pc-1", "I end my turn");
         else await t.say("pc-1", "I attack");
       }
       expect(t.state.combat).toBeNull();

@@ -70,6 +70,8 @@ export class PeerHost {
   private async start() {
     if (this.closed) return;
     const peer = await newPeer(peerId(this.code));
+    // Closed while the library loaded: don't leave a host nobody can see.
+    if (this.closed) return peer.destroy();
     this.peer = peer;
     peer.on("open", () => {
       this.retry = 0;
@@ -165,7 +167,9 @@ export class PeerLink {
   private async connect() {
     if (this.closed) return;
     if (!this.peer || this.peer.destroyed) {
-      this.peer = await newPeer();
+      const peer = await newPeer();
+      if (this.closed) return peer.destroy();
+      this.peer = peer;
       await new Promise<void>((resolve) => {
         this.peer!.on("open", () => resolve());
         this.peer!.on("error", () => resolve());
@@ -174,6 +178,7 @@ export class PeerLink {
         if ((err as { type?: string }).type === "peer-unavailable") this.lost();
       });
     }
+    if (this.closed) return;
     // No broker (offline, or blocked): try again shortly.
     const conn = this.peer.open
       ? this.peer.connect(peerId(this.code), { reliable: true, serialization: "json" })

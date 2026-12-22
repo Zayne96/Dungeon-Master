@@ -1,5 +1,12 @@
 # Handoff
 
+## 2026-12-22: Playability overhaul (Claude)
+
+- See DECISIONS for the audit. New: `packages/dm/src/{board,combat,explore}.ts`, `TopBoard.tsx`, a rewritten `Controller.tsx`, `kokoro.worker.ts`, `act` on `GameTable`, the server and the peer host.
+- Checked in headless Chromium with a local PeerJS broker: the mill played to its end from a phone with the TV open, a book adventure into its first fight on a small phone, and two phones at one table.
+- Not checked: the real Kokoro model (the sandbox can't reach its CDN; the wiring was tested with a stand-in library) and Claude in the browser with a real key.
+- Next: Claude refining imported books, level-up, sounds for hits and misses, more foe models.
+
 ## 2026-12-21: Scanned books and playable structure (Claude)
 
 - Lux's campaign PDF was a phone scan with a garbled text layer. The Library now re-reads scans on the device (Tesseract.js, column by column, read-aloud boxes detected) and `structureBook` builds chapters, scenes, keyed areas, NPCs, encounters and read-aloud text. See DECISIONS.

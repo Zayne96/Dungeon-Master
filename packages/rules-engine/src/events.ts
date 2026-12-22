@@ -26,6 +26,21 @@ export interface RollEvent extends EventBase {
   answers?: string;
 }
 
+/** Short-lived combat states that are not conditions. */
+export type Stance =
+  "dodging" | "disengaged" | "hidden" | "helped" | "raging" | "reacted" | "sneaked";
+
+/** Somebody or something in a scene the players can choose to deal with. */
+export interface ScenePoint {
+  id: string;
+  kind: "person" | "thing" | "way";
+  label: string;
+  sub?: string;
+  /** Where it stands on the board, if it does. */
+  x?: number;
+  y?: number;
+}
+
 export interface NoteEvent extends EventBase {
   type: "note";
   text: string;
@@ -61,8 +76,34 @@ export type CampaignEventBody =
       mood?: string;
       /** Short hints for what the players might do next. */
       suggestions?: string[];
+      /** Blow-by-blow: shown on every screen, but not read aloud. */
+      aside?: boolean;
     }
-  | { type: "player.said"; characterId: string; text: string; via: "voice" | "text" }
+  | {
+      type: "player.said";
+      characterId: string;
+      text: string;
+      via: "voice" | "text";
+      /** The person, thing or way in the scene this is about, when it was picked from the list. */
+      pointId?: string;
+    }
+  /** A hero spent their action or bonus action (or a once-per-rest feature) this turn. */
+  | {
+      type: "action.used";
+      characterId: string;
+      cost: "action" | "bonus" | "reaction" | "free";
+      name: string;
+      /** Feature id to mark as spent until a rest, e.g. "second-wind". */
+      feature?: string;
+      /** Extra movement in feet this turn (Dash). */
+      dash?: number;
+      /** Gives the action back (Action Surge). */
+      refresh?: boolean;
+    }
+  | { type: "stance.changed"; targetId: string; stance: Stance; on: boolean }
+  | { type: "item.used"; characterId: string; item: string }
+  /** Something in the scene has been dealt with. */
+  | { type: "point.visited"; pointId: string }
   | {
       type: "scene.set";
       title: string;
@@ -70,6 +111,8 @@ export type CampaignEventBody =
       /** The board: kind and seed, plus the scene plan it was made from (see @dnd/mapgen). */
       map?: { kind: string; seed: number; plan?: Record<string, unknown> };
       ambience?: string;
+      /** Who and what is here, and the ways on, for the players to pick from. */
+      points?: ScenePoint[];
     }
   | {
       type: "check.requested";
@@ -94,6 +137,8 @@ export type CampaignEventBody =
       ac: number;
       defenses?: Defenses;
       position?: { x: number; y: number };
+      /** Below 1: weaker than its stat block, so a small party stands a chance. */
+      might?: number;
     }
   | { type: "monster.removed"; instanceId: string }
   | { type: "combat.started"; order: { id: string; initiative: number }[] }
@@ -112,7 +157,8 @@ export type CampaignEventBody =
   | { type: "death-save"; targetId: string; natural: number }
   | { type: "condition.added"; targetId: string; condition: Condition }
   | { type: "condition.removed"; targetId: string; condition: Condition }
-  | { type: "token.moved"; tokenId: string; x: number; y: number }
+  /** `feet` is the movement it cost, counted against the turn in combat. */
+  | { type: "token.moved"; tokenId: string; x: number; y: number; feet?: number }
   | { type: "fog.revealed"; cells: [number, number][] }
   | { type: "slot.spent"; characterId: string; level: number }
   | { type: "rest.taken"; kind: "short" | "long"; characterIds: string[] }

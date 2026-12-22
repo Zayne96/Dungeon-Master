@@ -4,7 +4,7 @@
  * aloud, and puts each roll centre stage. Phones join from the code in the
  * corner; nothing here needs touching once it is up.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { generateMap } from "@dnd/mapgen";
 import { currentTurn, type GameEvent, type RollEvent } from "@dnd/rules-engine";
@@ -16,6 +16,7 @@ import { RollFaces, describeRoll } from "../components/DiceTray";
 import { Icon } from "../components/Icon";
 import { foeModel, heroModel } from "../components/board3d/assets";
 import { Handwriting } from "../components/Handwriting";
+import { kokoroStatus } from "../state/kokoro";
 import { settingsStore, useRuleset } from "../state/stores";
 import { href } from "../state/router";
 import {
@@ -31,7 +32,7 @@ import {
 import { Captions } from "../components/Captions";
 import { PEER } from "../state/p2p";
 import { useAmbience } from "../state/ambience";
-import { browserNarrator } from "../state/voice";
+import { browserNarrator, narrateEvents, useStoryteller } from "../state/voice";
 
 /** A saved table on this device, or a room code on the game server or a host device. */
 function useTvMeta(key: string): { meta?: TableMeta; error?: string } {
@@ -122,6 +123,8 @@ function TvTable({ meta }: { meta: TableMeta }) {
   // Read new narration aloud, and spotlight each new roll.
   const seen = useRef<number | null>(null);
   const [spotlight, setSpotlight] = useState<RollEvent | null>(null);
+  const party0 = useRef(s.party);
+  party0.current = s.party;
   useEffect(() => {
     if (seen.current === null) {
       if (events.length) seen.current = events.length;
@@ -129,33 +132,22 @@ function TvTable({ meta }: { meta: TableMeta }) {
     }
     const fresh = events.slice(seen.current);
     seen.current = events.length;
-    for (const e of fresh) {
-      if (e.type === "narration" && settings.narrate)
-        browserNarrator.speak(e.text, {
-          ...(e.mood ? { mood: e.mood } : {}),
-          voice: settings.voice,
-          server: settings.serverVoice && meta?.server !== PEER ? meta?.server : undefined,
-          storyVoice: settings.storyVoice,
-          deviceKokoro: settings.deviceKokoro,
-        });
-      if (e.type === "roll") setSpotlight(e as RollEvent);
-    }
-  }, [
-    events,
-    settings.narrate,
-    settings.voice,
-    settings.serverVoice,
-    settings.storyVoice,
-    settings.deviceKokoro,
-    meta?.server,
-  ]);
+    const server = meta?.server !== PEER ? meta?.server : undefined;
+    narrateEvents(fresh, server);
+    const roll = fresh.filter((e) => e.type === "roll").at(-1);
+    if (roll) setSpotlight(roll as RollEvent);
+  }, [events, meta?.server]);
   useEffect(() => () => browserNarrator.stop(), []);
   useEffect(() => {
     if (!spotlight) return;
-    const t = setTimeout(() => setSpotlight(null), 4200);
+    // Heroes' rolls get their moment; foes' rolls only a glance
+    const mine = Boolean(party0.current[spotlight.actor]);
+    const t = setTimeout(() => setSpotlight(null), mine ? 2600 : 1100);
     return () => clearTimeout(t);
   }, [spotlight]);
 
+  useStoryteller(true, meta.server !== PEER ? meta.server : undefined);
+  const voice = useSyncExternalStore(kokoroStatus.subscribe, kokoroStatus.get);
   useAmbience(s.scene?.ambience, settings.ambience, settings.ambienceVolume);
   const sceneMap = s.scene?.map;
   const map = useMemo(
@@ -166,6 +158,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
   const waiting = waitingOn(s, snap.thinking);
   const lastNarration = [...events].reverse().find((e) => e.type === "narration");
   const recent = events
+    .slice(-12)
     .filter((e): e is Extract<GameEvent, { type: "player.said" }> => e.type === "player.said")
     .slice(-1)[0];
   const party = Object.values(s.party);
@@ -256,7 +249,13 @@ function TvTable({ meta }: { meta: TableMeta }) {
             onClick={() => settingsStore.set((x) => ({ ...x, narrate: !x.narrate }))}
             aria-pressed={settings.narrate}
           >
-            {settings.narrate ? "Narrator on" : "Narrator off"}
+            {!settings.narrate
+              ? "Narrator off"
+              : voice.state === "loading"
+                ? `Voice loading ${voice.progress}%`
+                : voice.state === "failed"
+                  ? "Voice unavailable"
+                  : "Narrator on"}
           </button>
           <button
             className="btn small ghost"
@@ -387,7 +386,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
             <div className="small-caps">
               {nameOf(spotlight.actor)} · {spotlight.label}
             </div>
-            <RollFaces e={spotlight} size={88} />
+            <RollFaces e={spotlight} size={60} />
             <SpotlightTotal e={spotlight} />
           </motion.div>
         )}

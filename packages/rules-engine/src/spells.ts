@@ -35,6 +35,8 @@ export interface SpellEffect {
   /** Extra attacks/missiles per slot level above base. */
   countPerSlot?: number;
   conditions?: Condition[];
+  /** Feet around the target that are caught too (burst spells). */
+  area?: number;
 }
 
 export interface Spell {

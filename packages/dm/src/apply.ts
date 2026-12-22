@@ -24,8 +24,17 @@ import {
   type Rng,
   type Ruleset,
 } from "@dnd/rules-engine";
-import { isEmptyPlan, normalizePlan, planScene, seedFrom } from "@dnd/mapgen";
+import {
+  generateMap,
+  isEmptyPlan,
+  normalizePlan,
+  planScene,
+  seedFrom,
+  type GameMap,
+} from "@dnd/mapgen";
+import { spotsNear, cellKey } from "./board.js";
 import type { DmInput } from "./context.js";
+import { scenePoints } from "./explore.js";
 import type { DmAction, DmTurn } from "./schema.js";
 
 export type NewEvent = DistributiveOmit<GameEvent, "id" | "at">;
@@ -46,6 +55,18 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
   const monsters = { ...s.monsters };
   const exists = (id: string) => Boolean(s.party[id] || monsters[id]);
   let reqN = 0;
+  let chapter = s.chapter ?? 0;
+  // The board foes arrive on: a scene set earlier in the same turn counts.
+  let boardAt = s.scene?.map;
+  let positions = s.positions;
+  const partySize = Object.keys(s.party).length;
+  const freeSpot = () => {
+    if (!boardAt) return undefined;
+    const map: GameMap = generateMap(boardAt.kind, boardAt.seed, boardAt.plan);
+    const taken = new Set(Object.values(positions).map(cellKey));
+    for (const p of map.start.slice(0, partySize)) taken.add(cellKey(p));
+    return [...spotsNear(map, partySize), ...map.foes].find((p) => !taken.has(cellKey(p)));
+  };
   const reqId = () => `req-${s.eventCount}-${++reqN}`;
 
   if (turn.narration.trim())
@@ -113,7 +134,10 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           let n = 1;
           while (monsters[`${m.id}-${n}`]) n++;
           const instanceId = `${m.id}-${n}`;
-          const maxHp = Math.max(1, roll(m.hp, rng).total);
+          const might = a.might && a.might < 1 ? Math.max(0.2, a.might) : 1;
+          const maxHp = Math.max(1, Math.round(roll(m.hp, rng).total * might));
+          // A weakened foe is easier to hit, too
+          const ac = m.ac - Math.round((1 - might) * 5);
           const defenses = {
             ...(m.resistances?.length ? { resistances: m.resistances } : {}),
             ...(m.immunities?.length ? { immunities: m.immunities } : {}),
@@ -125,7 +149,7 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
             name: `${m.name} ${n}`,
             monsterId: m.id,
             hp: freshHitPoints(maxHp),
-            ac: m.ac,
+            ac,
             conditions: [],
           };
           events.push({
@@ -135,9 +159,21 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
             monsterId: m.id,
             name: `${m.name} ${n}`,
             maxHp,
-            ac: m.ac,
+            ac,
             ...(Object.keys(defenses).length ? { defenses } : {}),
+            ...(might < 1 ? { might } : {}),
           });
+          const spot = freeSpot();
+          if (spot) {
+            positions = { ...positions, [instanceId]: { x: spot.x, y: spot.y } };
+            events.push({
+              type: "token.moved",
+              actor: "dm",
+              tokenId: instanceId,
+              x: spot.x,
+              y: spot.y,
+            });
+          }
         }
         break;
       }
@@ -347,16 +383,31 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           ...(a.note ? { note: a.note } : {}),
         });
         break;
-      case "set_scene":
+      case "set_scene": {
+        const map = a.map === "none" ? undefined : sceneMap(a, input, rng);
+        if (map && JSON.stringify(map) !== JSON.stringify(boardAt)) positions = {};
+        boardAt = map;
+        const board = map ? generateMap(map.kind, map.seed, map.plan) : null;
+        const points = [
+          ...(a.points ?? []).slice(0, 8).map((p, i) => ({
+            id: `dm:${i}`,
+            kind: p.kind,
+            label: p.label.slice(0, 60),
+            ...(p.sub ? { sub: p.sub.slice(0, 80) } : {}),
+          })),
+          ...scenePoints(a.title, input.book, s, board, chapter),
+        ];
         events.push({
           type: "scene.set",
           actor: "dm",
           title: a.title,
           description: a.description,
-          ...(a.map !== "none" ? { map: sceneMap(a, input, rng) } : {}),
+          ...(map ? { map } : {}),
           ambience: a.ambience,
+          ...(points.length ? { points } : {}),
         });
         break;
+      }
       case "journal":
         events.push({ type: "journal.entry", actor: "dm", text: a.text });
         break;
@@ -371,9 +422,49 @@ export function applyDmTurn(turn: DmTurn, input: DmInput, rules: Ruleset, rng: R
           reject(`the book has chapters 0 to ${book.chapters.length - 1}`);
           break;
         }
+        chapter = a.chapter;
         events.push({ type: "chapter.reached", actor: "dm", chapter: a.chapter, title: ch.title });
         break;
       }
+      case "rest":
+        if (s.combat) {
+          reject("no resting in a fight");
+          break;
+        }
+        events.push({
+          type: "rest.taken",
+          actor: "dm",
+          kind: a.kind,
+          characterIds: Object.keys(s.party),
+        });
+        break;
+      case "visited":
+        events.push({ type: "point.visited", actor: "dm", pointId: a.pointId });
+        break;
+      case "grant_advantage":
+      case "spend":
+        if (!s.party[a.characterId] || !s.combat) {
+          reject(s.combat ? "unknown hero" : "no combat running");
+          break;
+        }
+        events.push(
+          a.type === "spend"
+            ? {
+                type: "action.used",
+                actor: a.characterId,
+                characterId: a.characterId,
+                cost: a.cost,
+                name: a.reason,
+              }
+            : {
+                type: "stance.changed",
+                actor: "dm",
+                targetId: a.characterId,
+                stance: "helped",
+                on: true,
+              },
+        );
+        break;
     }
   }
   return { events, rejected };

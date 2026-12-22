@@ -1,8 +1,11 @@
+import type { FromWorker, ToWorker } from "./kokoro.worker";
+
 /**
  * Kokoro in the browser, as in Lux Reader: the same free, natural voice,
  * run on this device. Used when there is no game server to speak for the
- * table. The library loads from a CDN and the model (about 90 MB) downloads
- * once, then the browser keeps it.
+ * table. It runs in a worker (see kokoro.worker.ts); the model downloads once
+ * (about 90 MB, or 330 MB for the faster version on a graphics card), then
+ * the browser keeps it.
  */
 export const KOKORO_VOICES: Record<string, string> = {
   bm_george: "George (British, male)",
@@ -17,19 +20,6 @@ export const KOKORO_VOICES: Record<string, string> = {
   af_bella: "Bella (American, female)",
   af_nicole: "Nicole (American, female, soft)",
 };
-
-const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
-const SOURCES = [
-  "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js",
-  "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm",
-];
-
-interface KokoroModel {
-  generate(
-    text: string,
-    o: { voice: string; speed: number },
-  ): Promise<{ audio: Float32Array; sampling_rate: number }>;
-}
 
 export type KokoroStatus = {
   state: "idle" | "loading" | "ready" | "failed";
@@ -50,60 +40,62 @@ export const kokoroStatus = {
   },
 };
 
-let loading: Promise<KokoroModel> | null = null;
+let worker: Worker | null = null;
+let loading: Promise<void> | null = null;
+let seq = 0;
+const waiting = new Map<
+  number,
+  { ok: (a: { audio: Float32Array; rate: number }) => void; fail: (e: Error) => void }
+>();
 
-export function loadKokoro(): Promise<KokoroModel> {
-  loading ??= (async () => {
+export function loadKokoro(): Promise<void> {
+  loading ??= new Promise<void>((resolve, reject) => {
     set({ state: "loading", progress: 0 });
-    let mod: {
-      KokoroTTS: { from_pretrained: (id: string, o: object) => Promise<KokoroModel> };
-    } | null = null;
-    for (const url of SOURCES) {
-      try {
-        mod = await import(/* @vite-ignore */ url);
-        break;
-      } catch {
-        /* try the next mirror */
-      }
-    }
-    if (!mod) throw new Error("Could not load the voice library.");
-    const progress_callback = (p: { progress?: number }) => {
-      if (typeof p.progress === "number")
-        set({ state: "loading", progress: Math.round(p.progress) });
+    const fail = (error: string) => {
+      set({ state: "failed", progress: 0, error });
+      for (const w of waiting.values()) w.fail(new Error(error));
+      waiting.clear();
+      worker?.terminate();
+      worker = null;
+      loading = null;
+      reject(new Error(error));
     };
-    const gpu = "gpu" in navigator && !/iPhone|iPad|Android/i.test(navigator.userAgent);
-    let model: KokoroModel;
-    try {
-      model = await mod.KokoroTTS.from_pretrained(MODEL, {
-        dtype: gpu ? "fp32" : "q8",
-        device: gpu ? "webgpu" : "wasm",
-        progress_callback,
-      });
-    } catch {
-      model = await mod.KokoroTTS.from_pretrained(MODEL, {
-        dtype: "q8",
-        device: "wasm",
-        progress_callback,
-      });
-    }
-    set({ state: "ready", progress: 100 });
-    return model;
-  })().catch((e: unknown) => {
-    loading = null;
-    set({ state: "failed", progress: 0, error: (e as Error).message });
-    throw e;
+    worker = new Worker(new URL("./kokoro.worker.ts", import.meta.url), { type: "module" });
+    worker.onerror = (e) => fail(e.message || "the voice could not start");
+    worker.onmessage = (e: MessageEvent<FromWorker>) => {
+      const m = e.data;
+      if (m.t === "progress") set({ state: "loading", progress: m.progress });
+      else if (m.t === "ready") {
+        set({ state: "ready", progress: 100 });
+        resolve();
+      } else if (m.t === "failed") fail(m.error);
+      else {
+        const w = waiting.get(m.id);
+        waiting.delete(m.id);
+        if (m.t === "audio") w?.ok(m);
+        else w?.fail(new Error(m.error));
+      }
+    };
+    worker.postMessage({ t: "load" } satisfies ToWorker);
   });
   return loading;
 }
 
 /** A WAV blob URL for one passage, read by Kokoro on this device. */
 export async function kokoroSpeak(text: string, voice: string, speed: number): Promise<string> {
-  const model = await loadKokoro();
-  const a = await model.generate(text, {
-    voice: voice in KOKORO_VOICES ? voice : "bm_george",
-    speed,
+  await loadKokoro();
+  const id = ++seq;
+  const a = await new Promise<{ audio: Float32Array; rate: number }>((ok, fail) => {
+    waiting.set(id, { ok, fail });
+    worker!.postMessage({
+      t: "speak",
+      id,
+      text,
+      voice: voice in KOKORO_VOICES ? voice : "bm_george",
+      speed,
+    } satisfies ToWorker);
   });
-  return URL.createObjectURL(new Blob([wav(a.audio, a.sampling_rate)], { type: "audio/wav" }));
+  return URL.createObjectURL(new Blob([wav(a.audio, a.rate)], { type: "audio/wav" }));
 }
 
 function wav(f: Float32Array, rate: number): ArrayBuffer {

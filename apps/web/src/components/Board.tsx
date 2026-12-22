@@ -10,53 +10,12 @@ import {
   type Pt,
 } from "@dnd/mapgen";
 import type { CampaignState, Character } from "@dnd/rules-engine";
+import { SIGHT, boardPositions, visibleSet } from "@dnd/dm";
 import { Token } from "./Sigil";
 import { drawBoard, drawLightAndFog } from "./board-draw";
 import { defaultToken, initialsOf } from "../screens/creator-logic";
 
-/** Where everyone stands: saved positions, else the map's entry and lair spots. */
-export function boardPositions(m: GameMap, s: CampaignState): Record<string, Pt> {
-  const out: Record<string, Pt> = {};
-  const taken = new Set<string>();
-  const place = (id: string, spots: Pt[]) => {
-    const saved = s.positions[id];
-    const p = saved ?? spots.find((q) => !taken.has(`${q.x},${q.y}`)) ?? spots[0] ?? { x: 0, y: 0 };
-    out[id] = p;
-    taken.add(`${p.x},${p.y}`);
-  };
-  for (const id of Object.keys(s.party)) if (s.positions[id]) place(id, []);
-  for (const id of Object.keys(s.party)) if (!s.positions[id]) place(id, m.start);
-  // Foes without a saved spot appear where the party can see them, a few
-  // strides away, so a fight never starts against something off the board.
-  // Measured from where the party came in, so a foe does not hop about as the heroes walk.
-  const heroSpots = m.start.slice(0, Math.max(1, Object.keys(s.party).length));
-  const near: Pt[] = [];
-  if (heroSpots.length) {
-    const seen = new Map<string, Pt>();
-    for (const h of heroSpots)
-      for (const c of visibleFrom(m, h, SIGHT[m.kind])) seen.set(`${c.x},${c.y}`, c);
-    const d = (c: Pt) => Math.min(...heroSpots.map((h) => Math.hypot(h.x - c.x, h.y - c.y)));
-    near.push(
-      ...[...seen.values()]
-        .filter((c) => isPassable(tileAt(m, c.x, c.y)) && d(c) >= 3 && d(c) <= 6)
-        .sort((a, b) => Math.abs(d(a) - 4.5) - Math.abs(d(b) - 4.5) || a.y - b.y || a.x - b.x),
-    );
-  }
-  for (const id of Object.keys(s.monsters)) place(id, [...near, ...m.foes]);
-  return out;
-}
-
-export const SIGHT = { dungeon: 9, cave: 8, town: 16, wilderness: 16 } as const;
-
-export function visibleSet(m: GameMap, s: CampaignState, pos: Record<string, Pt>): Set<string> {
-  const vis = new Set<string>();
-  for (const id of Object.keys(s.party)) {
-    const p = pos[id];
-    if (!p) continue;
-    for (const c of visibleFrom(m, p, SIGHT[m.kind])) vis.add(`${c.x},${c.y}`);
-  }
-  return vis;
-}
+export { SIGHT, boardPositions, visibleSet };
 
 /** The part of the map worth showing: everything explored plus a margin, never too tight. */
 function framing(map: GameMap, explored: Set<string>, tokens: Pt[]) {

@@ -13,7 +13,7 @@ import {
   type HitPointState,
 } from "./hitpoints.js";
 import type { Condition } from "./conditions.js";
-import type { GameEvent, RollEvent } from "./events.js";
+import type { GameEvent, RollEvent, ScenePoint, Stance } from "./events.js";
 
 export interface Combatant {
   id: string;
@@ -31,7 +31,24 @@ export interface Combatant {
   gold?: number;
   items?: { item: string; qty: number }[];
   passivePerception?: number;
+  /** Items from the hero's own kit that are used up, by id. */
+  itemsUsed?: Record<string, number>;
+  /** Once-per-rest features already spent. */
+  featuresUsed?: string[];
+  might?: number;
 }
+
+/** What the creature whose turn it is has already spent. */
+export interface TurnBudget {
+  /** Feet moved this turn. */
+  moved: number;
+  /** Extra feet from Dash. */
+  dash: number;
+  action: boolean;
+  bonus: boolean;
+}
+
+const freshTurn = (): TurnBudget => ({ moved: 0, dash: 0, action: false, bonus: false });
 
 export interface StoryEntry {
   id: string;
@@ -55,12 +72,22 @@ export interface CampaignState {
     description: string;
     map?: { kind: string; seed: number; plan?: Record<string, unknown> };
     ambience?: string;
+    points?: ScenePoint[];
+    /** Points already dealt with. */
+    visited?: string[];
   } | null;
   party: Record<string, Combatant>;
   monsters: Record<string, Combatant>;
   positions: Record<string, { x: number; y: number }>;
   fog: Record<string, true>;
-  combat: { round: number; turn: number; order: { id: string; initiative: number }[] } | null;
+  combat: {
+    round: number;
+    turn: number;
+    order: { id: string; initiative: number }[];
+    /** Missing in games saved before turns were tracked. */
+    budget?: TurnBudget;
+    stances?: Record<string, Stance[]>;
+  } | null;
   pendingChecks: Record<
     string,
     {
@@ -204,6 +231,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         description: e.description,
         ...(e.map ? { map: e.map } : {}),
         ...(e.ambience ? { ambience: e.ambience } : {}),
+        ...(e.points ? { points: e.points } : {}),
       };
       const mapChanged =
         e.map &&
@@ -243,6 +271,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
             ac: e.ac,
             conditions: [],
             ...(e.defenses ? { defenses: e.defenses } : {}),
+            ...(e.might ? { might: e.might } : {}),
           },
         },
         positions: e.position ? { ...s.positions, [e.instanceId]: e.position } : s.positions,
@@ -250,6 +279,9 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
     case "monster.removed": {
       const { [e.instanceId]: _, ...monsters } = s.monsters;
       const order = s.combat?.order.filter((o) => o.id !== e.instanceId);
+      // Removing someone earlier in the order must not skip whoever is up.
+      const gone = s.combat?.order.findIndex((o) => o.id === e.instanceId) ?? -1;
+      const turn = s.combat ? s.combat.turn - (gone >= 0 && gone < s.combat.turn ? 1 : 0) : 0;
       return {
         ...s,
         monsters,
@@ -258,7 +290,7 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
               combat: {
                 ...s.combat,
                 order,
-                turn: Math.min(s.combat.turn, Math.max(0, order.length - 1)),
+                turn: Math.min(turn, Math.max(0, order.length - 1)),
               },
             }
           : {}),
@@ -266,15 +298,34 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
     }
     case "combat.started": {
       const order = [...e.order].sort((a, b) => b.initiative - a.initiative);
-      return { ...s, combat: { round: 1, turn: 0, order } };
+      return { ...s, combat: { round: 1, turn: 0, order, budget: freshTurn(), stances: {} } };
     }
     case "turn.advanced": {
       if (!s.combat || s.combat.order.length === 0) return s;
       const next = s.combat.turn + 1;
       const wrap = next >= s.combat.order.length;
+      const turn = wrap ? 0 : next;
+      const was = s.combat.order[s.combat.turn]?.id;
+      const now = s.combat.order[turn]?.id;
+      // Dodging lasts until your next turn; disengaging only until this one ends.
+      const stances: Record<string, Stance[]> = {};
+      for (const [id, list] of Object.entries(s.combat.stances ?? {})) {
+        const keep = list.filter(
+          (x) =>
+            !(id === was && (x === "disengaged" || x === "sneaked")) &&
+            !(id === now && (x === "dodging" || x === "reacted")),
+        );
+        if (keep.length) stances[id] = keep;
+      }
       return {
         ...s,
-        combat: { ...s.combat, turn: wrap ? 0 : next, round: s.combat.round + (wrap ? 1 : 0) },
+        combat: {
+          ...s.combat,
+          turn,
+          round: s.combat.round + (wrap ? 1 : 0),
+          budget: freshTurn(),
+          stances,
+        },
       };
     }
     case "combat.ended":
@@ -314,8 +365,66 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
         ...c,
         conditions: c.conditions.filter((x) => x !== e.condition),
       }));
-    case "token.moved":
-      return { ...s, positions: { ...s.positions, [e.tokenId]: { x: e.x, y: e.y } } };
+    case "token.moved": {
+      const positions = { ...s.positions, [e.tokenId]: { x: e.x, y: e.y } };
+      const up = s.combat?.order[s.combat.turn]?.id === e.tokenId;
+      if (!s.combat || !up || !e.feet) return { ...s, positions };
+      const budget = s.combat.budget ?? freshTurn();
+      return {
+        ...s,
+        positions,
+        combat: { ...s.combat, budget: { ...budget, moved: budget.moved + e.feet } },
+      };
+    }
+    case "action.used": {
+      if (e.feature)
+        s = withCombatant(s, e.characterId, (c) => ({
+          ...c,
+          featuresUsed: [...new Set([...(c.featuresUsed ?? []), e.feature!])],
+        }));
+      if (!s.combat) return s;
+      const budget = { ...(s.combat.budget ?? freshTurn()) };
+      if (e.cost === "action") budget.action = true;
+      if (e.cost === "bonus") budget.bonus = true;
+      if (e.refresh) budget.action = false;
+      budget.dash += e.dash ?? 0;
+      return { ...s, combat: { ...s.combat, budget } };
+    }
+    case "stance.changed": {
+      if (!s.combat) return s;
+      const old = s.combat.stances?.[e.targetId] ?? [];
+      const list = e.on ? [...new Set([...old, e.stance])] : old.filter((x) => x !== e.stance);
+      return {
+        ...s,
+        combat: { ...s.combat, stances: { ...s.combat.stances, [e.targetId]: list } },
+      };
+    }
+    case "point.visited":
+      return s.scene
+        ? {
+            ...s,
+            scene: {
+              ...s.scene,
+              visited: [...new Set([...(s.scene.visited ?? []), e.pointId])],
+            },
+          }
+        : s;
+    case "item.used":
+      return withCombatant(s, e.characterId, (c) => {
+        // Found items go first, then the kit the hero came with.
+        const found = c.items?.find((x) => x.item === e.item && x.qty > 0);
+        if (found)
+          return {
+            ...c,
+            items: c
+              .items!.map((x) => (x === found ? { ...x, qty: x.qty - 1 } : x))
+              .filter((x) => x.qty > 0),
+          };
+        return {
+          ...c,
+          itemsUsed: { ...c.itemsUsed, [e.item]: (c.itemsUsed?.[e.item] ?? 0) + 1 },
+        };
+      });
     case "fog.revealed": {
       const fog = { ...s.fog };
       for (const [x, y] of e.cells) fog[`${x},${y}`] = true;
@@ -325,8 +434,9 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
       return withCombatant(s, e.characterId, (c) => {
         const used = [...(c.slotsUsed ?? [])];
         const i = e.level - 1;
-        if ((c.slots?.[i] ?? 0) > (used[i] ?? 0)) used[i] = (used[i] ?? 0) + 1;
-        return { ...c, slotsUsed: used };
+        // Tables that never recorded the hero's slots trust the caller, who has the sheet.
+        if (!c.slots?.length || (c.slots[i] ?? 0) > (used[i] ?? 0)) used[i] = (used[i] ?? 0) + 1;
+        return { ...c, slotsUsed: Array.from(used, (n) => n ?? 0) };
       });
     case "rest.taken": {
       let next = s;
@@ -338,8 +448,9 @@ export function applyCampaignEvent(state: CampaignState, e: GameEvent): Campaign
                 hp: { ...freshHitPoints(c.hp.max) },
                 conditions: c.conditions.filter((x) => x !== "unconscious"),
                 slotsUsed: (c.slots ?? []).map(() => 0),
+                featuresUsed: [],
               }
-            : c,
+            : { ...c, featuresUsed: (c.featuresUsed ?? []).filter((f) => f === "lay-on-hands") },
         );
       }
       return next;

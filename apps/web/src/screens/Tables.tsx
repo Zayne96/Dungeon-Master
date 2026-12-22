@@ -5,7 +5,7 @@ import { Frame, Divider } from "../components/Frame";
 import { HeroPicker } from "../components/HeroPicker";
 import { characterStore, packStore, useRuleset } from "../state/stores";
 import { href, navigate } from "../state/router";
-import { createTable, deleteTable, tableStore, useGameServer } from "../state/tables";
+import { createTable, deleteTable, hasClaude, tableStore, useGameServer } from "../state/tables";
 import { UploadBook } from "../components/UploadBook";
 import { PEER } from "../state/p2p";
 
@@ -57,6 +57,8 @@ export function Tables({ board = false }: { board?: boolean }) {
   useEffect(() => {
     if (board && server.url) setWhere("server");
   }, [board, server.url]);
+  // Only Claude can run a premise that has no adventure written for it.
+  const improvises = where === "server" ? Boolean(server.dm?.startsWith("claude")) : hasClaude();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -238,11 +240,12 @@ export function Tables({ board = false }: { board?: boolean }) {
                 Choose a tale, or write your own
               </div>
               <div className="card-grid">
-                {PREMISES.map((p) => (
+                {PREMISES.map((p, i) => (
                   <button
                     key={p.title}
                     className="choice-card"
                     aria-pressed={!book && name === p.title}
+                    disabled={i > 0 && !improvises}
                     onClick={() => {
                       setBookId(null);
                       setName(p.title);
@@ -251,6 +254,11 @@ export function Tables({ board = false }: { board?: boolean }) {
                   >
                     <h3>{p.title}</h3>
                     <p className="flavour">{p.text}</p>
+                    {i > 0 && !improvises && (
+                      <p className="muted" style={{ margin: 0 }}>
+                        Needs Claude as the DM. Add a key in the Library.
+                      </p>
+                    )}
                   </button>
                 ))}
               </div>

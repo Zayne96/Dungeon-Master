@@ -1,9 +1,12 @@
 /**
- * Voice in and out. The narrator interface lets a premium TTS provider slot in
- * later (see docs/DECISIONS.md); the default uses the browser's own voices,
- * which cost nothing and work offline on most devices.
+ * Voice in and out. The storyteller is Kokoro, spoken by the game server or
+ * by this device. The browser's own robotic voices are only used when someone
+ * asks for them: silence, with the words on every screen, beats a bad reading.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { GameEvent } from "@dnd/rules-engine";
+import { kokoroSpeak, kokoroStatus, loadKokoro } from "./kokoro";
+import { settingsStore } from "./stores";
 
 export interface SpeakOptions {
   mood?: string;
@@ -14,7 +17,9 @@ export interface SpeakOptions {
   /** Kokoro voice id for the storyteller (server or this device). */
   storyVoice?: string;
   /** Run Kokoro on this device when no server voice is available. */
-  deviceKokoro?: boolean;
+  natural?: boolean;
+  /** Fall back to the browser's own voice when nothing better can speak. */
+  builtIn?: boolean;
 }
 
 export interface Narrator {
@@ -23,13 +28,13 @@ export interface Narrator {
 }
 
 const MOOD_PACE: Record<string, { rate: number; pitch: number }> = {
-  calm: { rate: 0.95, pitch: 0.9 },
-  tense: { rate: 1.02, pitch: 0.85 },
-  eerie: { rate: 0.88, pitch: 0.8 },
-  triumphant: { rate: 1.0, pitch: 1.0 },
-  sombre: { rate: 0.86, pitch: 0.82 },
-  playful: { rate: 1.05, pitch: 1.05 },
-  combat: { rate: 1.08, pitch: 0.9 },
+  calm: { rate: 1.08, pitch: 0.95 },
+  tense: { rate: 1.12, pitch: 0.9 },
+  eerie: { rate: 1.0, pitch: 0.85 },
+  triumphant: { rate: 1.12, pitch: 1.0 },
+  sombre: { rate: 1.0, pitch: 0.88 },
+  playful: { rate: 1.14, pitch: 1.05 },
+  combat: { rate: 1.18, pitch: 0.95 },
 };
 
 /** Prefer a natural-sounding English voice; British voices suit the tome. */
@@ -54,6 +59,21 @@ export function sentences(text: string): string[] {
   return (text.match(/[^.!?…]+(?:[.!?…]+["”’')]*|$)\s*/g) ?? [text])
     .map((x) => x.trim())
     .filter(Boolean);
+}
+
+/**
+ * What is worth saying aloud: the opening of a passage. Everyone can read the
+ * rest faster than any voice can say it.
+ */
+export function spokenPart(text: string, most = 260): string {
+  const out: string[] = [];
+  let n = 0;
+  for (const part of sentences(text)) {
+    if (out.length && (n + part.length > most || out.length >= 3)) break;
+    out.push(part);
+    n += part.length;
+  }
+  return out.join(" ");
 }
 
 /** The sentence being spoken right now, for captions. */
@@ -113,9 +133,10 @@ class QueueNarrator implements Narrator {
     const { server } = item.opts;
     let done = false;
     if (server && !voiceless.has(server)) done = await this.playServer(item.text, item.opts, gen);
-    if (!done && item.opts.deviceKokoro && gen === this.generation)
+    if (!done && item.opts.natural && gen === this.generation)
       done = await this.playDevice(item.text, item.opts, gen);
-    if (!done && gen === this.generation) await this.playBrowser(item.text, item.opts, gen);
+    if (!done && item.opts.builtIn && gen === this.generation)
+      await this.playBrowser(item.text, item.opts, gen);
     if (gen === this.generation) void this.next();
   }
   private async playServer(text: string, opts: SpeakOptions, gen: number): Promise<boolean> {
@@ -144,8 +165,12 @@ class QueueNarrator implements Narrator {
   }
   private async playDevice(text: string, opts: SpeakOptions, gen: number): Promise<boolean> {
     try {
-      const { kokoroSpeak } = await import("./kokoro");
-      const speed = MOOD_PACE[opts.mood ?? "calm"]?.rate ?? 0.95;
+      // Still loading: stay quiet rather than read this out minutes late.
+      if (kokoroStatus.get().state !== "ready") {
+        void loadKokoro().catch(() => {});
+        return false;
+      }
+      const speed = MOOD_PACE[opts.mood ?? "calm"]?.rate ?? 1.08;
       // Sentence by sentence, so the first words come quickly on slower devices.
       const parts = sentences(text);
       let next = kokoroSpeak(parts[0]!, opts.storyVoice ?? "bm_george", speed);
@@ -208,6 +233,53 @@ class QueueNarrator implements Narrator {
 export const narrator: Narrator = new QueueNarrator();
 /** Kept for older call sites. */
 export const browserNarrator = narrator;
+
+const onPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent);
+
+/** How this device should speak, from its settings. */
+export function speakingOptions(server?: string): SpeakOptions {
+  const x = settingsStore.get();
+  return {
+    voice: x.voice,
+    storyVoice: x.storyVoice,
+    server: x.serverVoice ? server : undefined,
+    // The model is too heavy for a phone, and phones are for reading
+    natural: x.naturalVoice && !onPhone(),
+    builtIn: x.builtInVoice,
+  };
+}
+
+/** Gets the storyteller ready before the first line, on the device that speaks for the table. */
+export function useStoryteller(on: boolean, server?: string) {
+  const { narrate, naturalVoice, serverVoice } = settingsStore.use();
+  const wanted = on && narrate && naturalVoice && !(server && serverVoice) && !onPhone();
+  useEffect(() => {
+    if (wanted) void loadKokoro().catch(() => {});
+  }, [wanted]);
+}
+
+/**
+ * Speaks what matters in a batch of new events: the latest passage, cut
+ * short. Someone acting cuts the narrator off, as at a real table.
+ */
+export function narrateEvents(fresh: GameEvent[], server?: string) {
+  if (!settingsStore.get().narrate) return;
+  let line: Extract<GameEvent, { type: "narration" }> | null = null;
+  let acted = false;
+  for (const e of fresh) {
+    if (e.type === "narration" && !e.aside) line = e;
+    else if (e.type === "player.said" || e.type === "action.used") {
+      acted = true;
+      line = null;
+    }
+  }
+  if (line || acted) narrator.stop();
+  if (line)
+    narrator.speak(spokenPart(line.text), {
+      ...speakingOptions(server),
+      ...(line.mood ? { mood: line.mood } : {}),
+    });
+}
 
 export function useVoices(): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);

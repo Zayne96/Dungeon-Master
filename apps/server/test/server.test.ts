@@ -85,6 +85,11 @@ describe("game server", () => {
       (await post(`/api/campaigns/${id}/say`, { characterId: "ghost", text: "boo" })).status,
     ).toBe(400);
     expect((await post(`/api/campaigns/${id}/roll`, { requestId: "nope" })).status).toBe(409);
+    // No fight, so nothing to dodge; and nonsense is refused outright
+    const act = (action: unknown) =>
+      post(`/api/campaigns/${id}/act`, { characterId: "pc-1", action });
+    expect((await act({ type: "dodge" })).status).toBe(409);
+    expect((await act({ type: "win" })).status).toBe(400);
 
     // A fresh server over the same folder sees the same log.
     const again = createGameServer({ dataDir: dir, provider: new MockDm() });

@@ -25,7 +25,8 @@ Everything runs from **https://zayne96.github.io/Dungeon-Master/** (rebuilt on e
 
 - **Play with the TV and phones**: on the computer connected to the TV, open the link, go to **Play**, choose **This device, phones join** and open the board. Phones scan the code on the screen (or open the link and type the room code); they get the phone controller automatically. The computer runs the game, so keep that page open while you play. Phones connect to it directly; a free public broker (PeerJS) only introduces them.
 - **Your own campaigns**: under **Play** or in the **Library**, pick a PDF, Markdown or text adventure. It is read on that device and never uploaded.
-- The link uses the scripted Dungeon Master. Claude, the Kokoro voice, turn reminders and async play while the host is closed need the game server below.
+- The scripted Dungeon Master runs the bundled and imported adventures for free. To have Claude improvise instead, add your own Anthropic API key in the **Library** on the computer that hosts; it stays on that computer.
+- The storyteller voice (Kokoro) downloads once on the hosting computer, 90 to 330 MB. Turn reminders and async play while the host is closed need the game server below.
 
 ## Playing at home (TV + phones)
 
@@ -38,7 +39,7 @@ pnpm serve               # builds the app and starts the game server on port 878
 2. On the big screen, choose **Board & DM screen** on the home page, pick a tale or adventure book, and press **Open the board**.
 3. Everyone else opens the app on their phone, chooses **Player controller** (or scans the QR code on the board), enters the room code, picks or forges a hero, and takes a seat.
 4. Each player acts from their phone by typing or speaking, and rolls their own dice. The TV narrates and shows the board.
-5. A phone that joins opens as a **controller**: just your hero, the latest line of the story, your actions and dice, and the map only when it is your move in a fight. Tap **Full table** to see everything on the phone, or **Controller** to go back.
+5. A phone that joins opens as a **controller**: your hero, the latest line of the story, a top-down board and the buttons that make sense right now, all on one screen.
 
 **Optional settings** (`.env`, see `.env.example`):
 

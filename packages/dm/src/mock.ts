@@ -1,23 +1,36 @@
 /**
  * A scripted Dungeon Master that runs anywhere with no network or API key.
- * It plays a short original adventure (a flooded shrine under a mill) well
- * enough to exercise every part of the table: scenes, checks, rolls, combat,
- * loot, XP and quests. Used for the offline preview, tests and demos.
+ * It walks the party through an adventure book (or the short mill adventure
+ * when there is none): scenes, people, things to find, fights and the way on.
+ * It never pretends to understand more than it does. When a line is beyond
+ * it, it offers a roll or says plainly what there is to do.
  */
-import type { GameEvent, RollEvent } from "@dnd/rules-engine";
-import { currentTurn } from "@dnd/rules-engine";
-import type { DmInput, HeroBrief } from "./context.js";
+import type { CampaignState, RollEvent } from "@dnd/rules-engine";
+import { currentTurn, encounterDifficulty } from "@dnd/rules-engine";
+import type { BookBrief, DmInput, HeroBrief } from "./context.js";
+import {
+  MILL,
+  asksForHelp,
+  firstSentences,
+  nextPlace,
+  npcsIn,
+  placeOf,
+  placeTitle,
+  plainTitle,
+  playerSafe,
+  recap,
+  ruleAnswer,
+  safeRole,
+  undiscovered,
+  type BookNpc,
+  type BookScene,
+  type Discovery,
+  type Place,
+} from "./explore.js";
 import type { DmProvider } from "./provider.js";
 import type { DmAction, DmTurn } from "./schema.js";
 
 const pick = <T>(xs: readonly T[], n: number): T => xs[Math.abs(n) % xs.length]!;
-
-const AMBIENT = [
-  "Water drips somewhere in the dark, slow as a heartbeat. The air smells of wet stone and old candle wax.",
-  "A draught stirs the dust, carrying the faint creak of the mill wheel far above.",
-  "Your torchlight catches carvings on the wall: fish with human eyes, swimming in rings.",
-  "Somewhere below, something heavy shifts in the water, then goes still.",
-];
 
 const turn = (
   narration: string,
@@ -25,25 +38,57 @@ const turn = (
   suggestions: string[] = [],
   mood: DmTurn["mood"] = "calm",
   speaker = "Narrator",
-): DmTurn => ({ narration, speaker, mood, actions, suggestions });
+): DmTurn => ({ narration, speaker, mood, actions, suggestions: suggestions.slice(0, 3) });
 
-function lastPlayer(recent: GameEvent[]) {
-  for (let i = recent.length - 1; i >= 0; i--) {
-    const e = recent[i]!;
-    if (e.type === "player.said") return e;
-  }
-  return undefined;
-}
+type Check = Extract<DmAction, { type: "request_check" }>;
 
-const answered = (recent: GameEvent[]) =>
-  recent.filter((e): e is RollEvent => e.type === "roll" && Boolean(e.answers));
+/** What a line of play is really testing. First match wins. */
+const DEEDS: [RegExp, string, Check["ability"], string][] = [
+  [/sneak|creep|stealth|quietly|unseen|hide/, "stealth", "dex", "Stealth"],
+  [/persuade|convince|calm|plead|charm|reassure|negotiate/, "persuasion", "cha", "Persuasion"],
+  [/threat|intimidate|scare|shout at/, "intimidation", "cha", "Intimidation"],
+  [/\blie\b|bluff|trick|deceive|pretend/, "deception", "cha", "Deception"],
+  [
+    /climb|jump|leap|swim|push|pull|lift|break|smash|force|kick|bash/,
+    "athletics",
+    "str",
+    "Athletics",
+  ],
+  [/balance|tumble|dodge past|swing|squeeze/, "acrobatics", "dex", "Acrobatics"],
+  [/pick|unlock|disarm|pocket|steal/, "sleight-of-hand", "dex", "Sleight of Hand"],
+  [/track|forage|hunt|find a path/, "survival", "wis", "Survival"],
+  [/listen|hear|smell|watch|spot/, "perception", "wis", "Perception"],
+  [/remember|recall|history|legend/, "history", "int", "History"],
+  [/magic|rune|spell|arcane|sigil/, "arcana", "int", "Arcana"],
+  [/pray|holy|shrine|god/, "religion", "int", "Religion"],
+  [/read (him|her|them)|trust|lying|motive/, "insight", "wis", "Insight"],
+  [/animal|beast|horse|dog|wolf/, "animal-handling", "wis", "Animal Handling"],
+];
 
-function heroFor(input: DmInput, id?: string): HeroBrief | undefined {
-  return input.heroes.find((h) => h.id === id) ?? input.heroes[0];
-}
+const check = (
+  hero: HeroBrief,
+  ability: Check["ability"],
+  skill: string,
+  label: string,
+  dc = 12,
+): Check => ({
+  type: "request_check",
+  characterId: hero.id,
+  kind: "check",
+  ability,
+  skill,
+  dc,
+  label,
+  mode: "normal",
+});
+
+const reached = (title: string) => `Reached ${plainTitle(title)}.`;
+const won = (title: string) => `Won the fight at ${plainTitle(title)}.`;
 
 export class MockDm implements DmProvider {
   readonly name = "mock";
+  readonly instant = true;
+  readonly fallbackBook = MILL;
 
   async takeTurn(input: DmInput): Promise<DmTurn> {
     return this.decide(input);
@@ -52,542 +97,567 @@ export class MockDm implements DmProvider {
   decide(input: DmInput): DmTurn {
     const s = input.state;
     const n = s.eventCount;
-    const names = input.heroes.map((h) => h.name);
-    const party =
-      names.length > 1
-        ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-        : (names[0] ?? "traveller");
+    const book = input.book ?? MILL;
+    if (!s.scene) return this.arrive(input, book, { chapter: 0, scene: 0 });
 
-    // 1. Opening: from the adventure book when there is one.
-    if (!s.scene && input.book) return this.bookScene(input, 0, 0);
-    if (!s.scene) {
+    const at = placeOf(book, s);
+    const ch = book.chapters[at.chapter]!;
+    const sc = ch.scenes[at.scene];
+    const ideas = this.ideas(s, book, at);
+
+    // The whole party is down: the story goes on, at a price.
+    if (
+      s.combat &&
+      Object.keys(s.party).length &&
+      !Object.values(s.party).some((p) => p.hp.current > 0)
+    )
       return turn(
-        `Rain hammers the roof of the old Tallow Mill as ${party} ${names.length > 1 ? "shelter" : "shelters"} beneath its beams. The miller, pale and shaking, points at a trapdoor slick with river water. "My daughter went down after the singing," she whispers. "That was last night. The singing hasn't stopped." Faintly, from below, a voice hums a tune with no words.`,
+        "Darkness takes you all. You wake later, sore and cold, a little way back from where you fell. Whatever beat you has gone to ground, but it is not finished with you.",
         [
-          {
-            type: "set_scene",
-            title: "The Tallow Mill",
-            description: "A rain-lashed watermill with a trapdoor to the flooded cellars.",
-            map: "dungeon",
-            ambience: "storm",
-          },
-          {
-            type: "quest",
-            questId: "millers-daughter",
-            title: "Find the miller's daughter",
-            status: "active",
-            note: "She followed a wordless song into the cellars below the mill.",
-          },
-        ],
-        ["Open the trapdoor", "Question the miller", "Listen to the singing"],
-        "eerie",
-      );
-    }
-
-    // 2. Respond to rolls that answered a request.
-    const rolls = answered(input.recent);
-    if (rolls.length) {
-      const r = rolls.at(-1)!;
-      const hero = heroFor(input, r.actor);
-      const who = hero?.name ?? "You";
-      if (r.result.kind === "dice") {
-        const foe = Object.values(s.monsters)[0];
-        if (!foe) return turn(`${who}'s blow lands, but there is nothing left to strike.`);
-        const total = r.result.roll.total;
-        const dies = total >= foe.hp.current;
-        const actions: DmAction[] = [
-          {
-            type: "apply_damage",
-            targetId: foe.id,
-            amount: total,
-            damageType: "slashing",
-            source: who,
-          },
-        ];
-        if (dies) {
-          actions.push({ type: "remove_monster", instanceId: foe.id });
-          const remaining = Object.keys(s.monsters).length - 1;
-          if (remaining <= 0) {
-            actions.push(
-              { type: "end_combat" },
-              { type: "award_xp", amount: 100, reason: "Defeated the shrine's guardians" },
-              {
-                type: "give_item",
-                characterId: hero?.id ?? r.actor,
-                item: "potion-of-healing",
-                qty: 1,
-              },
-            );
-            return turn(
-              `${who} strikes true for ${total}. The last of the creatures collapses into the shallows with a hiss. In the quiet that follows, the singing is clearer: it comes from behind a door of green copper. Among the debris, a small glass vial glints. It's a healing draught.`,
-              actions,
-              ["Open the copper door", "Tend your wounds", "Search the bodies"],
-              "triumphant",
-            );
-          }
-          return turn(
-            `${who} deals ${total} and ${foe.name} falls with a wet shriek!`,
-            [...actions, { type: "next_turn" }],
-            ["Attack the next foe"],
-            "combat",
-          );
-        }
-        return turn(
-          `${who} deals ${total}. ${foe.name} staggers but snarls and stays upright.`,
-          [...actions, { type: "next_turn" }],
-          [],
-          "combat",
-        );
-      }
-      const ok = r.result.success;
-      const label = r.label.toLowerCase();
-      if (label.startsWith("death saving throw")) {
-        const nat = r.result.roll.natural;
-        return turn(
-          nat === 20
-            ? `${who} gasps awake, clinging to life by a thread!`
-            : ok
-              ? `${who}'s breathing steadies, just a little.`
-              : `${who} slips further into the dark.`,
-          [{ type: "next_turn" }],
-          [],
-          "sombre",
-        );
-      }
-      if (label.includes("attack")) {
-        const atk = hero?.attacks[0];
-        if (ok && atk) {
-          const dice = r.result.roll.isCritical
-            ? atk.damage.replace(/^(\d+)d/, (_, d) => `${Number(d) * 2}d`)
-            : atk.damage;
-          return turn(
-            r.result.roll.isCritical
-              ? `A perfect strike! Roll ${dice} damage, ${who}, and make it count.`
-              : `Your ${atk.name.toLowerCase()} finds its mark. Roll damage!`,
-            [{ type: "request_roll", characterId: hero!.id, dice, label: `${atk.name} damage` }],
-            [],
-            "combat",
-          );
-        }
-        return turn(
-          `${who}'s attack glances off weed-slick bone.`,
-          [{ type: "next_turn" }],
-          [],
-          "combat",
-        );
-      }
-      if (ok) {
-        return turn(
-          pick(
-            [
-              `${who} notices fresh footprints in the silt, small and bare, leading towards a stair that spirals down. Beside them, scratched into the wall, is a child's drawing of a smiling fish.`,
-              `${who} spots a loose stone that hides a tin box: three silver coins and a note. "Don't follow the song," it reads.`,
-              `The cellar reveals its secret to ${who}: a hidden lever behind the wine racks. Somewhere, gears groan and water begins to drain.`,
-            ],
-            n,
-          ),
-          [
-            { type: "award_xp", amount: 25, reason: "A clever discovery" },
-            { type: "journal", text: `${who} found a clue in the flooded cellar.` },
-            ...(n % 3 === 1
-              ? [{ type: "gold", characterId: hero?.id ?? r.actor, amount: 3 } as DmAction]
-              : []),
-          ],
-          ["Follow the footprints", "Go deeper", "Call out to the girl"],
-        );
-      }
-      return turn(
-        `${who} searches, but the dark keeps its secrets. Water seeps in around your boots, a little higher than before.`,
-        [],
-        ["Try something else", "Press on"],
-        "tense",
-      );
-    }
-
-    // 3. Combat: a fallen party wakes later; downed heroes make death saves; monsters act.
-    const current = currentTurn(s);
-    const heroesUp = Object.values(s.party).filter((p) => p.hp.current > 0);
-    if (s.combat && Object.keys(s.party).length && !heroesUp.length) {
-      return turn(
-        `Darkness takes you all. When you wake, you are lying on the mill's floor, soaked and aching, your purses lighter. The miller kneels beside you with a lantern. "I pulled you out," she says. "The water spat you back. It doesn't want you yet."`,
-        [
-          ...Object.keys(s.monsters).map(
-            (id) => ({ type: "remove_monster", instanceId: id }) as DmAction,
-          ),
+          ...Object.keys(s.monsters).map((id): DmAction => ({
+            type: "remove_monster",
+            instanceId: id,
+          })),
           { type: "end_combat" },
-          ...Object.keys(s.party).map(
-            (id) => ({ type: "heal", targetId: id, amount: 1, source: "the miller" }) as DmAction,
-          ),
-          { type: "journal", text: "The party fell in the drowned shrine and woke in the mill." },
+          ...Object.values(s.party).map((p): DmAction => ({
+            type: "heal",
+            targetId: p.id,
+            amount: Math.max(1, Math.ceil(p.hp.max / 2)),
+            source: "rest",
+          })),
+          { type: "journal", text: `The party fell at ${plainTitle(s.scene.title)}, and lived.` },
         ],
-        ["Rest and try again", "Question the miller"],
+        ["We take a long rest", ...ideas],
         "sombre",
       );
-    }
-    if (s.combat && current?.kind === "pc" && current.hp.current <= 0) {
-      if (current.hp.dead || current.hp.stable)
-        return turn(`${current.name} lies still.`, [{ type: "next_turn" }], [], "sombre");
+
+    const rolls = input.recent.filter(
+      (e): e is RollEvent => e.type === "roll" && Boolean(e.answers),
+    );
+    const said = input.recent.filter((e) => e.type === "player.said").at(-1);
+
+    // The fight is over: breathe, get everyone up, and look to what is next.
+    if (!s.combat && input.recent.some((e) => e.type === "combat.ended" && e.actor === "system")) {
+      const down = Object.values(s.party).filter((p) => p.hp.current <= 0 && !p.hp.dead);
+      const find = undiscovered(s, sc)[0];
       return turn(
-        `${current.name} lies in the cold water, fighting for breath.`,
         [
-          {
-            type: "request_check",
-            characterId: current.id,
-            kind: "death",
-            ability: "con",
-            skill: "",
-            dc: 10,
-            label: "Death saving throw",
-            mode: "normal",
-          },
-        ],
-        [],
-        "sombre",
-      );
-    }
-    if (s.combat && current?.kind === "monster") {
-      const target = Object.values(s.party).find((p) => p.hp.current > 0);
-      if (!target)
-        return turn(
-          "The creatures circle, but no one stands against them.",
-          [{ type: "end_combat" }],
-          [],
-          "sombre",
-        );
-      return turn(
-        `${current.name} lunges at ${target.name}, bony fingers raking through the dark water.`,
+          "The last of them falls, and quiet comes back.",
+          down.length
+            ? `You get ${down.map((p) => p.name).join(" and ")} sitting up again.`
+            : "You have a moment to catch your breath.",
+          find ? "Something here may still be worth a look." : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         [
-          { type: "monster_attack", instanceId: current.id, action: "", targetId: target.id },
-          { type: "next_turn" },
+          ...down.map((p): DmAction => ({
+            type: "heal",
+            targetId: p.id,
+            amount: 1,
+            source: "friends",
+          })),
+          { type: "journal", text: won(s.scene.title) },
         ],
-        [],
-        "combat",
+        ["Look around", "We take a short rest", ...ideas.filter((x) => x !== "Look around")],
+        "triumphant",
       );
     }
 
-    const said = lastPlayer(input.recent);
-    if (!said) {
-      return turn(pick(AMBIENT, n), [], ["Look around", "Move on carefully"], "eerie");
-    }
-    const hero = heroFor(input, said.characterId)!;
+    if (rolls.length) return this.outcome(input, rolls.at(-1)!, sc, ideas);
+    if (said?.type !== "player.said")
+      return turn(playerSafe(sc?.description ?? "", 1) || "The place waits.", [], ideas);
+
+    const hero = input.heroes.find((h) => h.id === said.characterId) ?? input.heroes[0]!;
     const text = said.text.toLowerCase();
-    const skill = (k: string) => hero.skills[k] ?? 0;
 
-    if (!s.combat && input.book) {
-      const moved = this.bookExplore(input, text, hero);
-      if (moved) return moved;
+    if (asksForHelp(said.text)) {
+      const rule = ruleAnswer(text);
+      return turn(
+        rule ??
+          (s.combat
+            ? `${currentTurn(s)?.name ?? "Someone"} is up. Tap a foe to see your chance to hit, drink a potion if you are hurt, or use Help to get a fallen friend up.`
+            : recap(s, book)),
+        [],
+        s.combat ? [] : ideas,
+      );
     }
 
     if (s.combat) {
-      if (current && current.id !== hero.id) {
-        return turn(`Hold, ${hero.name}. It is ${current.name}'s turn.`, [], [], "combat");
-      }
-      const foe = Object.values(s.monsters)[0];
-      if (!foe) return turn("The fight is over.", [{ type: "end_combat" }]);
-      if (/attack|strike|hit|swing|shoot|stab|slash|fire/.test(text)) {
-        const atk = hero.attacks[0];
+      const up = currentTurn(s);
+      if (up && up.id !== hero.id)
+        return turn(`Hold that thought, ${hero.name}. It is ${up.name}'s turn.`, [], [], "combat");
+      if (s.combat.budget?.bonus)
         return turn(
-          `${hero.name} moves against ${foe.name}. Roll to hit!`,
-          [
-            {
-              type: "request_check",
-              characterId: hero.id,
-              kind: "attack",
-              ability: "str",
-              skill: "",
-              dc: foe.ac,
-              label: `Attack ${foe.name}${atk ? ` with ${atk.name}` : ""}`,
-              mode: "normal",
-            },
-          ],
+          `${hero.name} has no time left for tricks this round. Attack, move, or end your turn.`,
+          [],
           [],
           "combat",
         );
-      }
+      const [, skill, ability, label] = DEEDS.find(([re]) => re.test(text)) ?? DEEDS[4]!;
       return turn(
-        `${hero.name} ${said.text.replace(/^i /i, "")}. The creatures press closer.`,
-        [{ type: "next_turn" }],
-        ["Attack!"],
+        `Bold. If it works, ${hero.name}'s next attack has advantage.`,
+        [
+          { type: "spend", characterId: hero.id, cost: "bonus", reason: "A bold idea" },
+          check(hero, ability, skill, `${label} stunt`),
+        ],
+        [],
         "combat",
       );
+    }
+
+    // Tapped on the board or the list: no guessing needed.
+    const point = s.scene.points?.find((p) => p.id === said.pointId);
+    if (point?.kind === "way") {
+      const [, c, i] = point.id.split(":").map(Number);
+      return this.arrive(input, book, { chapter: c!, scene: i! });
+    }
+    if (point?.kind === "thing") return this.look(input, hero, sc, ideas, point.label, point.id);
+    if (point?.kind === "person") {
+      const npc = book.npcs.find((p) => `npc:${p.name}` === point.id);
+      if (npc) return this.talk(input, book, at, hero, npc, text, point.id);
     }
 
     if (
-      /attack|fight|draw|charge|kill/.test(text) ||
-      (/down|descend|trapdoor|stair|deeper|open/.test(text) &&
-        n > 6 &&
-        !Object.keys(s.quests).includes("shrine"))
+      /\b(short rest|catch (our|my) breath|patch (up|ourselves))\b|\b(long rest|make camp|sleep|camp for)\b|^(we |i )?rest\b/.test(
+        text,
+      )
     ) {
+      const long = /long|camp|sleep/.test(text);
       return turn(
-        `The stair ends in a drowned shrine. Two shapes rise from the black water: old bones lashed together with river weed, eye sockets lit by a cold green glow. Their jaws click in time with the wordless tune, and they lurch towards you!`,
-        [
-          {
-            type: "set_scene",
-            title: "The Drowned Shrine",
-            description: "A flooded chapel beneath the mill, lit by green fungus.",
-            map: "cave",
-            ambience: "battle",
-          },
-          { type: "spawn_monsters", monsterId: "skeleton", count: 2 },
-          { type: "start_combat" },
-          {
-            type: "quest",
-            questId: "shrine",
-            title: "Silence the singing",
-            status: "active",
-            note: "Creatures guard the drowned shrine.",
-          },
-        ],
-        ["Attack!", "Hold the stair"],
-        "combat",
+        long
+          ? "You make camp and take the watch in turns. By morning wounds are closed and spells are ready again."
+          : "You bind your wounds and share what is in your packs. It is enough to go on.",
+        [{ type: "rest", kind: long ? "long" : "short" }],
+        ideas,
       );
     }
-    if (/look|search|investigate|examine|inspect|study/.test(text)) {
-      const useInv = skill("investigation") >= skill("perception");
-      return turn(
-        `${hero.name} studies the gloom carefully.`,
-        [
-          {
-            type: "request_check",
-            characterId: hero.id,
-            kind: "check",
-            ability: useInv ? "int" : "wis",
-            skill: useInv ? "investigation" : "perception",
-            dc: 12,
-            label: useInv ? "Investigation" : "Perception",
-            mode: "normal",
-          },
-        ],
-        [],
-        "tense",
-      );
-    }
-    if (/listen|hear|sing/.test(text)) {
-      return turn(
-        `${hero.name} holds still and listens.`,
-        [
-          {
-            type: "request_check",
-            characterId: hero.id,
-            kind: "check",
-            ability: "wis",
-            skill: "perception",
-            dc: 13,
-            label: "Perception",
-            mode: "normal",
-          },
-        ],
-        [],
-        "eerie",
-      );
-    }
-    if (/talk|ask|persuade|question|convince|calm/.test(text)) {
-      return turn(
-        `"Please," the miller says, gripping ${hero.name}'s arm. "She's all I have."`,
-        [
-          {
-            type: "request_check",
-            characterId: hero.id,
-            kind: "check",
-            ability: "cha",
-            skill: "persuasion",
-            dc: 10,
-            label: "Persuasion",
-            mode: "normal",
-          },
-        ],
-        [],
-        "sombre",
-        "The Miller",
-      );
-    }
-    if (/sneak|hide|quiet|creep/.test(text)) {
-      return turn(
-        `${hero.name} slips forward, keeping to the shadows.`,
-        [
-          {
-            type: "request_check",
-            characterId: hero.id,
-            kind: "check",
-            ability: "dex",
-            skill: "stealth",
-            dc: 12,
-            label: "Stealth",
-            mode: "normal",
-          },
-        ],
-        [],
-        "tense",
-      );
-    }
-    if (/down|descend|trapdoor|stair|deeper|open|go/.test(text)) {
-      return turn(
-        `${hero.name} hauls the trapdoor open. Cold air breathes out, and a ladder drops into knee-deep water. ${pick(AMBIENT, n)}`,
-        [
-          {
-            type: "set_scene",
-            title: "The Flooded Cellar",
-            description: "Barrels float in black water; a stair spirals further down.",
-            map: "dungeon",
-            ambience: "dungeon",
-          },
-        ],
-        ["Search the cellar", "Go deeper", "Listen"],
-        "eerie",
-      );
-    }
-    return turn(
-      `${hero.name} ${said.text.replace(/^i /i, "").replace(/\.$/, "")}. ${pick(AMBIENT, n)}`,
-      [],
-      ["Search the area", "Go deeper", "Listen to the singing"],
-      "calm",
-    );
-  }
+    if (/\b(go back|turn back|head back|return to)\b/.test(text) && at.scene > 0)
+      return this.arrive(input, book, { chapter: at.chapter, scene: at.scene - 1 });
 
-  /** Where the party is in the book: chapter and scene index, by the scene title. */
-  private bookPlace(input: DmInput): { chapter: number; scene: number } {
-    const book = input.book!;
-    const chapter = Math.min(input.state.chapter ?? 0, book.chapters.length - 1);
-    const scenes = book.chapters[chapter]?.scenes ?? [];
-    const at = scenes.findIndex((sc) => sc.title === input.state.scene?.title);
-    return { chapter, scene: Math.max(0, at) };
-  }
-
-  /** Narrates a scene from the book and sets it on the board. */
-  private bookScene(input: DmInput, chapter: number, scene: number): DmTurn {
-    const book = input.book!;
-    const ch = book.chapters[chapter]!;
-    const sc = ch.scenes[scene];
-    const opening = chapter === 0 && scene === 0 && !input.state.scene;
-    const text = sc?.description || ch.summary;
-    // The book's read-aloud text is for the players; its notes are for the DM alone.
-    const spoken = sc ? sceneWords(sc, book.npcs) : playerSafe(text, 3) || `${ch.title}.`;
-    const narration = opening ? `${book.title}. ${spoken}` : spoken;
-    const actions: DmAction[] = [];
-    if (chapter !== (input.state.chapter ?? 0)) actions.push({ type: "chapter", chapter });
-    actions.push({
-      type: "set_scene",
-      title: sc?.title ?? ch.title,
-      description: firstSentences(sc?.readAloud?.[0] ?? playerSafe(text, 1), 1),
-      map: (sc?.map as "dungeon" | "cave" | "town" | "wilderness" | "none" | undefined) ?? "none",
-      ambience:
-        (sc?.ambience as
-          "tavern" | "dungeon" | "forest" | "storm" | "town" | "battle" | "silence") ?? "silence",
-    });
-    if (opening)
-      actions.push({
-        type: "quest",
-        questId: `chapter-${chapter}`,
-        title: ch.goal ? firstSentences(ch.goal, 1) : ch.title,
-        status: "active",
-        note: firstSentences(ch.summary, 1),
-      });
-    const foes = (sc?.encounters ?? []).filter((e) =>
-      input.bestiary.some((b) => b.id === e.monsterId),
-    );
-    if (foes.length) {
-      for (const f of foes)
-        actions.push({
-          type: "spawn_monsters",
-          monsterId: f.monsterId,
-          count: Math.min(f.count, 4),
-        });
-      actions.push({ type: "start_combat" });
+    const next = nextPlace(book, at);
+    // Spoiling for a fight takes you to the next one, if the chapter has one left.
+    if (/\b(attack|fight|charge|draw|kill)\b/.test(text)) {
+      const i = ch.scenes.findIndex(
+        (x, k) => k >= at.scene && x.encounters.length && !this.cleared(s, x.title),
+      );
+      if (i >= 0) return this.arrive(input, book, { chapter: at.chapter, scene: i });
+      return turn(`${hero.name} draws steel, but nothing here wants a fight.`, [], ideas, "tense");
     }
-    return turn(
-      narration,
-      actions,
-      foes.length ? ["Attack!", "Fall back"] : ["Look around", "Talk to someone", "Move on"],
-      foes.length ? "combat" : opening ? "tense" : "calm",
+    const talking = /\b(talk|ask|speak|greet|question|tell|say|chat)\b/.test(text);
+    const people = npcsIn(book, sc);
+    const named = people.find((p) =>
+      p.name
+        .toLowerCase()
+        .split(/\s+/)
+        .some((w) => w.length > 3 && text.includes(w)),
     );
-  }
-
-  /** Moving on, and talking to the book's people, when not in a fight. */
-  private bookExplore(input: DmInput, text: string, hero: HeroBrief): DmTurn | null {
-    const book = input.book!;
-    const at = this.bookPlace(input);
-    const ch = book.chapters[at.chapter]!;
-    if (/move on|onward|continue|next|leave|travel|go |head |press on|deeper|follow/.test(text)) {
-      if (at.scene + 1 < ch.scenes.length) return this.bookScene(input, at.chapter, at.scene + 1);
-      if (at.chapter + 1 < book.chapters.length) return this.bookScene(input, at.chapter + 1, 0);
+    if ((talking || named) && people.length)
+      return this.talk(
+        input,
+        book,
+        at,
+        hero,
+        named ?? people[0]!,
+        text,
+        `npc:${(named ?? people[0]!).name}`,
+      );
+    if (/\b(look|search|investigate|examine|inspect|study|explore|check)\b/.test(text))
+      return this.look(input, hero, sc, ideas);
+    if (
+      /\b(move on|onwards?|continue|next|leave|travel|go|head|press on|deeper|follow|down|descend|trapdoor|stairs?|open|enter|climb down|tale to its end)\b/.test(
+        text,
+      )
+    ) {
+      if (next) return this.arrive(input, book, next);
       return turn(
         `The tale of ${book.title} draws to its close. Whatever comes next is yours to write.`,
         [
           {
             type: "quest",
-            questId: `chapter-${at.chapter}`,
-            title: ch.title,
+            questId: questId(book, at.chapter),
+            title: questTitle(book, at.chapter),
             status: "completed",
-            note: "The book is finished.",
+            note: "The adventure is finished.",
           },
         ],
         [],
         "triumphant",
       );
     }
-    if (/talk|ask|speak|greet|question/.test(text)) {
-      const sc = ch.scenes[at.scene];
-      const name = sc?.npcs[0];
-      const npc = book.npcs.find((p) => p.name === name) ?? book.npcs[0];
-      if (npc)
-        return turn(
-          `${npc.name}${npc.role ? `, ${npc.role.replace(/\.$/, "")},` : ""} turns to ${hero.name}. ${npc.wants ? `It is clear they want ${npc.wants.replace(/\.$/, "")}.` : `"What can I do for you?"`}`,
-          [],
-          ["Ask about the way ahead", "Offer help", "Move on"],
-          "calm",
-          npc.name,
-        );
+    if (talking) return turn("Nobody answers. You are alone here.", [], ideas);
+
+    const deed = DEEDS.find(([re]) => re.test(text));
+    if (deed) {
+      const [, skill, ability, label] = deed;
+      return turn(
+        pick(
+          [
+            "That could work. Let the dice decide.",
+            "Risky, but why not? Roll for it.",
+            "Go on, then. Show me.",
+          ],
+          n,
+        ),
+        [check(hero, ability, skill, label)],
+        [],
+        "tense",
+      );
     }
-    if (/look|search|investigate|examine/.test(text)) {
-      const more = ch.scenes[at.scene]?.readAloud?.[1];
-      if (more) return turn(more.slice(0, 900), [], ["Talk to someone", "Move on"], "tense");
-      const secret = ch.scenes[at.scene]?.secrets[0];
-      if (secret)
-        return turn(
-          `${hero.name} looks closer. ${secret}`,
-          [{ type: "journal", text: secret }],
-          ["Move on", "Talk to someone"],
-          "tense",
+    return turn(`${hero.name} takes a moment over that. ${recap(s, book)}`, [], ideas);
+  }
+
+  private cleared(s: CampaignState, title: string) {
+    return s.journal.includes(won(title));
+  }
+
+  /** Three things worth doing next, the freshest first. */
+  private ideas(s: CampaignState, book: BookBrief, at: Place): string[] {
+    const sc = book.chapters[at.chapter]?.scenes[at.scene];
+    const seen = new Set(s.scene?.visited ?? []);
+    const person = npcsIn(book, sc).find((p) => !seen.has(`npc:${p.name}`));
+    const next = nextPlace(book, at);
+    return [
+      ...(person ? [`Talk to ${person.name}`] : []),
+      ...(undiscovered(s, sc).length ? ["Look around"] : []),
+      ...(next ? [`Head on to ${placeTitle(book, next)}`] : ["Bring the tale to its end"]),
+    ];
+  }
+
+  /** What came of a roll the DM asked for. */
+  private outcome(
+    input: DmInput,
+    r: RollEvent,
+    sc: BookScene | undefined,
+    ideas: string[],
+  ): DmTurn {
+    const s = input.state;
+    const hero = input.heroes.find((h) => h.id === r.actor) ?? input.heroes[0];
+    const who = hero?.name ?? "You";
+    const ok = r.result.kind === "d20" ? r.result.success : true;
+    if (/stunt$/.test(r.label))
+      return ok
+        ? turn(
+            `It works! For a heartbeat every foe is looking the wrong way. ${who}'s next attack has advantage.`,
+            hero ? [{ type: "grant_advantage", characterId: hero.id }] : [],
+            [],
+            "combat",
+          )
+        : turn(
+            `Not this time. ${who} stumbles, but keeps their feet. You can still attack.`,
+            [],
+            [],
+            "combat",
+          );
+    const find = undiscovered(s, sc)[0];
+    // A second try always gets there: a bad roll costs time, never the story.
+    if (!ok && find && s.scene?.visited?.includes("missed"))
+      return this.reveal(input, find, `It takes a while, but ${who} gets there.`, ideas, r.actor);
+    if (!ok)
+      return turn(
+        find
+          ? `${who} comes up short, but there is something here. A second pair of eyes might catch it.`
+          : `It doesn't come off, and ${who} is none the worse for trying.`,
+        find ? [{ type: "visited", pointId: "missed" }] : [],
+        ideas,
+        "tense",
+      );
+    if (find)
+      return this.reveal(
+        input,
+        find,
+        pick([`${who} has it.`, `Sharp eyes, ${who}.`, `Well done, ${who}.`], s.eventCount),
+        ideas,
+        r.actor,
+      );
+    return turn(
+      `${who} pulls it off. There is nothing more to find here, though.`,
+      [],
+      ideas,
+      "triumphant",
+    );
+  }
+
+  private reveal(
+    input: DmInput,
+    d: Discovery,
+    lead: string,
+    ideas: string[],
+    heroId: string,
+    pointId?: string,
+  ): DmTurn {
+    const left = undiscovered(input.state, this.sceneNow(input)).length - 1;
+    return turn(
+      `${lead} ${d.text}`,
+      [
+        ...(d.free
+          ? []
+          : [{ type: "award_xp", amount: 25, reason: "A clever discovery" } as DmAction]),
+        { type: "journal", text: d.text },
+        ...(d.gold ? [{ type: "gold", characterId: heroId, amount: d.gold } as DmAction] : []),
+        ...(d.item
+          ? [{ type: "give_item", characterId: heroId, item: d.item, qty: 1 } as DmAction]
+          : []),
+        ...(pointId ? [{ type: "visited", pointId } as DmAction] : []),
+      ],
+      left > 0 ? ideas : ideas.filter((x) => x !== "Look around"),
+    );
+  }
+
+  private sceneNow(input: DmInput) {
+    const book = input.book ?? MILL;
+    const at = placeOf(book, input.state);
+    return book.chapters[at.chapter]?.scenes[at.scene];
+  }
+
+  /** Looking around, or at one thing: plain sights are told, the rest takes a roll. */
+  private look(
+    input: DmInput,
+    hero: HeroBrief,
+    sc: BookScene | undefined,
+    ideas: string[],
+    thing?: string,
+    pointId?: string,
+  ): DmTurn {
+    const find = undiscovered(input.state, sc)[0];
+    const what = thing ? `at ${thing.charAt(0).toLowerCase()}${thing.slice(1)}` : "around";
+    const seen: DmAction[] = pointId ? [{ type: "visited", pointId }] : [];
+    if (!find)
+      return turn(
+        `${hero.name} looks ${what} and finds nothing new. You have what there is to have here.`,
+        seen,
+        ideas.filter((x) => x !== "Look around"),
+      );
+    if (find.free) return this.reveal(input, find, "", ideas, hero.id, pointId);
+    const inv = (hero.skills["investigation"] ?? 0) >= (hero.skills["perception"] ?? 0);
+    return turn(
+      `${hero.name} takes a careful look ${what}.`,
+      [
+        ...seen,
+        inv
+          ? check(hero, "int", "investigation", "Investigation", 11)
+          : check(hero, "wis", "perception", "Perception", 11),
+      ],
+      [],
+      "tense",
+    );
+  }
+
+  /** A few honest words from someone in the scene: what they want, know, and where to go. */
+  private talk(
+    input: DmInput,
+    book: BookBrief,
+    at: Place,
+    hero: HeroBrief,
+    npc: BookNpc,
+    text: string,
+    pointId: string,
+  ): DmTurn {
+    const s = input.state;
+    const ch = book.chapters[at.chapter]!;
+    const next = nextPlace(book, at);
+    const seen = (topic = ""): DmAction[] => [
+      { type: "visited", pointId },
+      ...(topic ? [{ type: "visited", pointId: `${pointId}:${topic}` } as DmAction] : []),
+    ];
+    const short =
+      npc.name.split(" ").length > 2 && !npc.name.startsWith("The ")
+        ? npc.name.split(" ").slice(0, 2).join(" ")
+        : npc.name;
+    // Only questions that still have a fresh answer, then what else there is to do
+    const asked = (t: string) => s.scene?.visited?.includes(`${pointId}:${t}`);
+    // Everyone knows one thing worth telling; the rest is for the party to find.
+    const tale = asked("know")
+      ? undefined
+      : undiscovered(s, ch.scenes[at.scene]).find((d) => !d.item && !d.gold);
+    const questions = (now = "") => [
+      ...(now === "need" || asked("need") ? [] : [`Ask ${short} what they need`]),
+      ...(now === "know" || asked("know") ? [] : [`Ask ${short} what they know`]),
+      ...this.ideas(s, book, at).filter((x) => x !== `Talk to ${npc.name}`),
+    ];
+    const wants = npc.wants ? playerSafe(npc.wants, 1).replace(/[.]$/, "") : "";
+    if (/way|where|ahead|go\b|next/.test(text))
+      return turn(
+        next
+          ? `"You'll want ${placeTitle(book, next)}," says ${npc.name}. "That is where I would go."`
+          : `"This is as far as the road goes," says ${npc.name}.`,
+        seen(),
+        [...(next ? [`Head on to ${placeTitle(book, next)}`] : []), ...questions()],
+        "calm",
+        npc.name,
+      );
+    if (/know|heard|hear|rumou?r|happen|about/.test(text)) {
+      if (tale)
+        return this.reveal(
+          input,
+          tale,
+          `${npc.name} leans in and tells ${hero.name} what they have seen.`,
+          questions("know"),
+          hero.id,
+          `${pointId}:know`,
         );
+      const word = playerSafe(ch.summary, 1);
+      return turn(
+        word
+          ? `${npc.name} thinks it over. ${word}`
+          : `"I have told you all I know," says ${npc.name}.`,
+        seen("know"),
+        questions("know"),
+        "calm",
+        npc.name,
+      );
     }
-    return null;
+    if (/need|want|help|offer|matter|wrong/.test(text)) {
+      const goal = playerSafe(ch.goal ?? "", 1);
+      return turn(
+        wants
+          ? `${npc.name} doesn't hide it: they want ${wants}.`
+          : goal
+            ? `${npc.name} is counting on you. ${goal}`
+            : `"Just be careful," says ${npc.name}.`,
+        seen("need"),
+        questions("need"),
+        "calm",
+        npc.name,
+      );
+    }
+    const role = safeRole(npc);
+    const look = playerSafe(npc.description, 1);
+    return turn(
+      `${npc.name}${role ? `, ${role},` : ""} turns to ${hero.name}. ${look || "They have a moment for you."}`,
+      seen(),
+      questions(),
+      "calm",
+      npc.name,
+    );
+  }
+
+  /** Narrates a scene of the book, sets it on the board, and starts its fight if it has one. */
+  private arrive(input: DmInput, book: BookBrief, at: Place): DmTurn {
+    const s = input.state;
+    const ch = book.chapters[at.chapter];
+    if (!ch) return turn("There is nothing further that way.");
+    const sc = ch.scenes[at.scene];
+    const opening = !s.scene;
+    const title = sc?.title ?? ch.title;
+    const been = s.journal.includes(reached(title));
+    const spoken = sc ? sceneWords(sc, book.npcs) : playerSafe(ch.summary, 3) || `${ch.title}.`;
+    const actions: DmAction[] = [];
+    if (at.chapter !== (s.chapter ?? 0)) actions.push({ type: "chapter", chapter: at.chapter });
+    actions.push({
+      type: "set_scene",
+      title,
+      description: firstSentences(
+        sc?.readAloud?.[0] ?? playerSafe(sc?.description || ch.summary, 1),
+        1,
+      ),
+      map: (sc?.map as "dungeon" | undefined) ?? "none",
+      ambience: (sc?.ambience as "silence" | undefined) ?? "silence",
+    });
+    if (!been) actions.push({ type: "journal", text: reached(title) });
+    if (opening || at.chapter !== (s.chapter ?? 0)) {
+      if (!opening)
+        actions.push({
+          type: "quest",
+          questId: questId(book, s.chapter ?? 0),
+          title: questTitle(book, s.chapter ?? 0),
+          status: "completed",
+          note: "",
+        });
+      actions.push({
+        type: "quest",
+        questId: questId(book, at.chapter),
+        title: questTitle(book, at.chapter),
+        status: "active",
+        note: playerSafe(ch.summary, 1),
+      });
+    }
+    // The mill's tale ends when the girl is found.
+    if (book === MILL && at.scene === MILL.chapters[0]!.scenes.length - 1)
+      actions.push(
+        {
+          type: "quest",
+          questId: questId(book, 0),
+          title: questTitle(book, 0),
+          status: "completed",
+          note: "She was behind the copper door.",
+        },
+        { type: "award_xp", amount: 100, reason: "The miller's daughter is found" },
+      );
+    const foes = (this.cleared(s, sc?.title ?? "") ? [] : (sc?.encounters ?? [])).filter((e) =>
+      input.bestiary.some((b) => b.id === e.monsterId),
+    );
+    if (foes.length) actions.push(...this.muster(input, foes), { type: "start_combat" });
+    const after: CampaignState = {
+      ...s,
+      chapter: at.chapter,
+      scene: { title, description: "" },
+    };
+    return turn(
+      `${opening && book !== MILL ? `${book.title}. ` : ""}${been ? `You are back at ${plainTitle(title)}.` : spoken}`,
+      actions,
+      foes.length ? [] : this.ideas(after, book, at),
+      foes.length ? "combat" : opening ? "tense" : "calm",
+    );
+  }
+
+  /** Brings on a scene's foes, fewer or weaker when the party is too small for them. */
+  private muster(input: DmInput, foes: { monsterId: string; count: number }[]): DmAction[] {
+    const levels = Object.values(input.state.party).map((p) => p.level ?? 1);
+    const cr = (id: string) => input.bestiary.find((b) => b.id === id)?.cr ?? "0";
+    const list = foes.flatMap((f) =>
+      Array.from({ length: Math.min(f.count, 6) }, () => f.monsterId),
+    );
+    const load = (ids: string[]) => encounterDifficulty(levels.length ? levels : [1], ids.map(cr));
+    const tooMuch = (ids: string[]) => /hard|deadly/.test(load(ids).difficulty);
+    while (list.length > Math.max(1, levels.length) && tooMuch(list)) list.pop();
+    let might = 1;
+    if (tooMuch(list)) {
+      // Medium is what the thresholds call a fair fight: scale the rest of the way down.
+      const fair = levels.reduce((n, l) => n + MEDIUM[Math.min(20, Math.max(1, l)) - 1]!, 0) || 50;
+      might = Math.max(
+        0.2,
+        Math.min(1, Math.round(Math.sqrt(fair / load(list).adjustedXp) * 20) / 20),
+      );
+    }
+    const count = new Map<string, number>();
+    for (const id of list) count.set(id, (count.get(id) ?? 0) + 1);
+    return [...count].map(([monsterId, c]) => ({
+      type: "spawn_monsters",
+      monsterId,
+      count: c,
+      ...(might < 1 ? { might } : {}),
+    }));
   }
 }
 
-/** Words in a DM's notes that give the game away: rules, page references, plans. */
-const DM_ONLY =
-  /\b(the characters?|the party|DC \d+|check|saving throw|hit points|appendix|chapter \d|page \d+|initiative|NPC|stat block|XP|secret\w*|actually|in truth|unbeknownst|if the|hides?|hidden)\b/i;
+/** Fair-fight experience per hero, by level. */
+const MEDIUM = [
+  50, 100, 150, 250, 500, 600, 750, 900, 1100, 1200, 1600, 2000, 2200, 2500, 2800, 3200, 3900, 4200,
+  4900, 5700,
+];
 
-/** The first sentences of a DM note that are safe to say to the players. */
-function playerSafe(text: string, n: number): string {
-  const parts = (text.match(/[^.!?]+[.!?]+["”’]*\s*/g) ?? []).filter((p) => !DM_ONLY.test(p));
-  return parts.slice(0, n).join("").trim();
-}
+const questId = (book: BookBrief, chapter: number) =>
+  book === MILL ? "millers-daughter" : `chapter-${chapter}`;
+const questTitle = (book: BookBrief, chapter: number) => {
+  const ch = book.chapters[chapter];
+  return playerSafe(ch?.goal ?? "", 1).replace(/[.]$/, "") || plainTitle(ch?.title ?? book.title);
+};
 
 /** What the DM says on arriving in a scene: the book's read-aloud text, or who and what is here. */
-function sceneWords(
-  sc: NonNullable<DmInput["book"]>["chapters"][number]["scenes"][number],
-  npcs: NonNullable<DmInput["book"]>["npcs"],
-): string {
+function sceneWords(sc: BookScene, npcs: BookNpc[]): string {
   const read = sc.readAloud?.[0];
-  if (read) return read.length > 900 ? firstSentences(read, 6) : read;
+  if (read) return read.length > 700 ? firstSentences(read, 5) : read;
   const here = sc.npcs
     .map((n) => npcs.find((p) => p.name === n))
-    .filter((p): p is NonNullable<typeof p> => !!p)
+    .filter((p): p is BookNpc => Boolean(p))
     .slice(0, 3)
-    .map((p) => (p.role ? `${p.name} (${p.role.replace(/\.$/, "")})` : p.name));
-  const place = sc.title.replace(/^[A-Z]{1,2}\d{1,2}[a-z]?\.\s*/, "");
+    .map((p) => (safeRole(p) ? `${p.name} (${safeRole(p)})` : p.name));
   return [
-    `${place}.`,
+    `${plainTitle(sc.title)}.`,
     playerSafe(sc.description, 2),
     here.length ? `Here you find ${here.join(", ")}.` : "",
-    "What do you do?",
   ]
     .filter(Boolean)
     .join(" ");
-}
-
-function firstSentences(text: string, n: number): string {
-  const parts = text.match(/[^.!?]+[.!?]+["”’]*\s*/g) ?? [text];
-  return parts.slice(0, n).join("").trim();
 }

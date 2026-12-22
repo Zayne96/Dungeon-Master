@@ -282,7 +282,7 @@ export class BoardEngine {
     this.hemi.intensity *= lift;
     this.sun.intensity *= lift;
     this.renderer.toneMappingExposure =
-      p.exposure * (light === "dark" ? 0.85 : light === "bright" ? 1.1 : 1);
+      p.exposure * (light === "dark" ? 1.25 : light === "bright" ? 1.35 : 1.35);
     this.lantern.intensity = m.kind === "dungeon" || m.kind === "cave" ? 22 : 0;
     (this.dust.material as THREE.PointsMaterial).opacity =
       m.kind === "dungeon" || m.kind === "cave" ? 0.5 : 0.15;

@@ -19,7 +19,9 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   /** Kokoro storyteller voice (the free natural voice Lux Reader uses). */
   storyVoice: "bm_george",
   /** Run Kokoro on this device when no server speaks for the table (downloads once). */
-  deviceKokoro: false,
+  naturalVoice: true,
+  /** Use the browser's own (robotic) voice when Kokoro can't speak. */
+  builtInVoice: false,
   /** Show the sentence being read aloud as a caption. */
   captions: true,
   /** Play scene ambience (on the TV, and on single-device tables). */
@@ -28,6 +30,12 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   /** Throw physically simulated 3D dice for rolls. */
   dice3d: true,
 });
+
+/**
+ * A Claude API key, for tables this device runs. It stays in this browser and
+ * is only ever sent to Anthropic; phones at the table never see it.
+ */
+export const claudeKeyStore = createPersistedStore("dd.claude.v1", { key: "" });
 
 export function useRuleset() {
   const packs = packStore.use();

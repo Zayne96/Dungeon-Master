@@ -17,12 +17,29 @@ import {
   type GameEvent,
   type Ruleset,
 } from "@dnd/rules-engine";
-import { GameTable, MockDm, foldEvents, rollForRequest, type EventStore } from "@dnd/dm";
+import {
+  GameTable,
+  MockDm,
+  foldEvents,
+  parseAction,
+  resolveHeroAction,
+  rollForRequest,
+  type DmProvider,
+  type EventStore,
+  type HeroAction,
+} from "@dnd/dm";
 import { createPersistedStore } from "./persist";
 import { PEER, PeerHost, PeerLink, askHost, newRoomCode } from "./p2p";
 import { idbDelete, idbGet, idbSet } from "./idb";
 import { playDice, recordingFaces } from "./dice-theatre";
-import { characterStore, newId, packStore, saveCharacter, settingsStore } from "./stores";
+import {
+  characterStore,
+  claudeKeyStore,
+  newId,
+  packStore,
+  saveCharacter,
+  settingsStore,
+} from "./stores";
 import { defaultRuleset } from "@dnd/content";
 
 export interface TableMeta {
@@ -56,10 +73,13 @@ export interface TableSnapshot {
 export interface TableClient {
   snapshot(): TableSnapshot;
   subscribe(fn: () => void): () => void;
-  say(characterId: string, text: string, via: "voice" | "text"): Promise<void>;
+  say(characterId: string, text: string, via: "voice" | "text", pointId?: string): Promise<void>;
+  /** A hero's action by the rules. Resolves to why it can't be done, or null when it is done. */
+  act(characterId: string, action: HeroAction): Promise<string | null>;
   roll(requestId: string): Promise<void>;
   undo(eventId: string): Promise<void>;
-  move(id: string, x: number, y: number, revealed: [number, number][]): Promise<void>;
+  /** Walks a hero somewhere. Resolves to why not, or null. */
+  move(id: string, x: number, y: number): Promise<string | null>;
   close(): void;
 }
 
@@ -113,11 +133,84 @@ abstract class BaseClient implements TableClient {
     this.snap = { ...this.snap, ...patch };
     this.listeners.forEach((l) => l());
   }
-  abstract say(characterId: string, text: string, via: "voice" | "text"): Promise<void>;
+  abstract say(
+    characterId: string,
+    text: string,
+    via: "voice" | "text",
+    pointId?: string,
+  ): Promise<void>;
+  protected abstract send(id: string, action: HeroAction, faces: number[]): Promise<string | null>;
+  protected abstract readonly rules: Ruleset;
+  async act(characterId: string, action: HeroAction): Promise<string | null> {
+    // Settle it here first: that says which dice to throw, and refuses at once
+    // what the rules don't allow. The host then replays the same faces.
+    const rec = recordingFaces();
+    try {
+      resolveHeroAction(
+        {
+          state: this.snap.state,
+          sheets: this.snap.roster.flatMap((h) => {
+            try {
+              return [deriveSheet(h, this.rules)];
+            } catch {
+              return []; // built from a pack this device lacks
+            }
+          }),
+          rules: this.rules,
+        },
+        characterId,
+        action,
+        rec.source,
+      );
+    } catch (e) {
+      return (e as Error).message;
+    }
+    await playDice(rec.dice);
+    return this.send(characterId, action, rec.faces);
+  }
   abstract roll(requestId: string): Promise<void>;
   abstract undo(eventId: string): Promise<void>;
-  abstract move(id: string, x: number, y: number, revealed: [number, number][]): Promise<void>;
+  abstract move(id: string, x: number, y: number): Promise<string | null>;
   close() {}
+}
+
+/** Can the DM of games this device runs improvise, or only follow the book? */
+export const hasClaude = () => Boolean(claudeKeyStore.get().key);
+
+/** The Dungeon Master for games this device runs: Claude with the owner's key, else the script. */
+function dmFor(onTrouble: (message: string) => void): DmProvider {
+  const { key } = claudeKeyStore.get();
+  const script = new MockDm();
+  if (!key) return script;
+  let claude: Promise<DmProvider> | null = null;
+  return {
+    name: "claude",
+    async takeTurn(input, signal) {
+      try {
+        claude ??= import("@dnd/dm/anthropic").then(
+          // A table is waiting: quick replies matter more than deep ones.
+          (m) => new m.ClaudeDm({ browserKey: key, effort: "low" }),
+        );
+        return await (await claude).takeTurn(input, signal);
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        onTrouble(
+          status === 401
+            ? "Your Claude API key was refused. Check it in the Library."
+            : "Claude didn't answer, so the scripted DM took this turn.",
+        );
+        // The script knows the book; without one it can only ask for another go.
+        if (input.book || !input.state.scene) return script.takeTurn(input);
+        return {
+          narration: "The Dungeon Master loses the thread for a moment. Try that again.",
+          speaker: "Narrator",
+          mood: "calm",
+          actions: [],
+          suggestions: [],
+        };
+      }
+    },
+  };
 }
 
 /** Built-in books and those inside packs imported in the Library. */
@@ -130,20 +223,34 @@ function heroesFor(meta: TableMeta): Character[] {
   return meta.heroIds.flatMap((id) => all.filter((c) => c.id === id));
 }
 
+/** Long enough to follow each foe's blow, short enough not to wait for it. */
+const FOE_BEAT = 1100;
+
+const why = async (p: Promise<unknown>): Promise<string | null> => {
+  try {
+    await p;
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+};
+
 export class LocalClient extends BaseClient {
   protected table: GameTable;
   constructor(
     protected meta: TableMeta,
-    protected rules: Ruleset,
+    protected readonly rules: Ruleset,
   ) {
     super();
     this.table = new GameTable({
       id: meta.id,
       rules,
-      provider: new MockDm(),
+      provider: dmFor((error) => this.set({ error })),
       store: new LocalStore(eventsKey(meta.id)),
       sheets: () => this.heroes().map((h) => deriveSheet(h, rules)),
       book: () => (meta.bookId ? bookFor(meta.bookId) : undefined),
+      beat: FOE_BEAT,
+      onThinking: (thinking) => this.onThinking(thinking),
     });
     this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));
     this.set({ roster: this.heroes() });
@@ -156,20 +263,29 @@ export class LocalClient extends BaseClient {
   protected heroes(): Character[] {
     return heroesFor(this.meta);
   }
+  protected onThinking(thinking: boolean) {
+    this.set({ thinking });
+  }
   protected async dm() {
-    this.set({ thinking: true });
-    // A short beat so narration lands like a reply, not a reflex.
-    await new Promise((r) => setTimeout(r, 700));
     try {
       await this.table.runDm();
     } catch (e) {
       this.set({ error: (e as Error).message });
     }
-    this.set({ thinking: false });
   }
-  async say(characterId: string, text: string, via: "voice" | "text") {
-    await this.table.append([{ type: "player.said", actor: characterId, characterId, text, via }]);
-    await this.dm();
+  async say(characterId: string, text: string, via: "voice" | "text", pointId?: string) {
+    await this.table.say(characterId, text, via, pointId, false);
+    void this.dm();
+  }
+  protected async send(id: string, action: HeroAction, faces: number[]) {
+    const no = await why(this.table.act(id, action, faces, false));
+    if (!no) void this.dm();
+    return no;
+  }
+  async move(id: string, x: number, y: number) {
+    const no = await why(this.table.move(id, x, y, false));
+    if (!no) void this.dm();
+    return no;
   }
   async roll(requestId: string) {
     const p = this.table.state.pendingChecks[requestId];
@@ -183,17 +299,12 @@ export class LocalClient extends BaseClient {
       rec.source,
     );
     await playDice(rec.dice);
-    if (e.length) await this.table.append(e);
-    await this.dm();
+    // Rolled twice in a hurry: the first one counts
+    if (e.length && this.table.state.pendingChecks[requestId]) await this.table.append(e);
+    void this.dm();
   }
   async undo(eventId: string) {
     await this.table.undo(eventId);
-  }
-  async move(id: string, x: number, y: number, revealed: [number, number][]) {
-    await this.table.append([
-      { type: "token.moved", actor: id, tokenId: id, x, y },
-      ...(revealed.length ? [{ type: "fog.revealed" as const, actor: id, cells: revealed }] : []),
-    ]);
   }
 }
 
@@ -274,10 +385,9 @@ export class HostClient extends LocalClient {
       .filter((c) => ids.includes(c.id) && !mine.some((m) => m.id === c.id));
     return [...mine, ...guests];
   }
-  protected override async dm() {
-    this.host?.broadcast({ type: "dm", thinking: true });
-    await super.dm();
-    this.host?.broadcast({ type: "dm", thinking: false });
+  protected override onThinking(thinking: boolean) {
+    super.onThinking(thinking);
+    this.host?.broadcast({ type: "dm", thinking });
   }
   private async answer(path: string, body: unknown): Promise<unknown> {
     const b = (body ?? {}) as Record<string, unknown>;
@@ -332,16 +442,18 @@ export class HostClient extends LocalClient {
       case "say": {
         const id = String(b.characterId ?? "");
         if (!state.party[id]) throw new Error("That hero is not at this table");
-        await this.table.append([
-          {
-            type: "player.said",
-            actor: id,
-            characterId: id,
-            text: String(b.text ?? "").slice(0, 4000),
-            via: b.via === "voice" ? "voice" : "text",
-          },
-        ]);
-        void this.dm();
+        await this.say(
+          id,
+          String(b.text ?? "").slice(0, 4000),
+          b.via === "voice" ? "voice" : "text",
+          b.pointId ? String(b.pointId).slice(0, 200) : undefined,
+        );
+        return { ok: true };
+      }
+      case "act": {
+        const faces = Array.isArray(b.faces) ? (b.faces as number[]).slice(0, 60) : [];
+        const no = await this.send(String(b.characterId ?? ""), parseAction(b.action), faces);
+        if (no) throw new Error(no);
         return { ok: true };
       }
       case "roll": {
@@ -367,8 +479,8 @@ export class HostClient extends LocalClient {
       case "move": {
         const id = String(b.id ?? "");
         if (!state.party[id]) throw new Error("Only heroes move from here");
-        const revealed = Array.isArray(b.revealed) ? (b.revealed as [number, number][]) : [];
-        await this.move(id, Number(b.x), Number(b.y), revealed);
+        const no = await this.move(id, Number(b.x), Number(b.y));
+        if (no) throw new Error(no);
         return { ok: true };
       }
       case "dm":
@@ -390,7 +502,7 @@ export class RemoteClient extends BaseClient {
   private retry = 0;
   constructor(
     private meta: TableMeta,
-    private rules: Ruleset,
+    protected readonly rules: Ruleset,
   ) {
     super();
     this.connect();
@@ -447,27 +559,34 @@ export class RemoteClient extends BaseClient {
       setTimeout(() => !this.closed && this.connect(), wait);
     };
   }
-  private async post(path: string, body: unknown) {
-    if (this.link) {
-      try {
-        await this.link.request(path, body);
-      } catch (e) {
-        this.set({ error: (e as Error).message });
-      }
-      return;
-    }
-    const res = await fetch(`${this.base}/${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
+  /** Sends a request; resolves to what went wrong, or null. */
+  private async ask(path: string, body: unknown): Promise<string | null> {
+    if (this.link) return why(this.link.request(path, body));
+    try {
+      const res = await fetch(`${this.base}/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) return null;
       const err = (await res.json().catch(() => ({}))) as { error?: string };
-      this.set({ error: err.error ?? `Server said ${res.status}` });
+      return err.error ?? `Server said ${res.status}`;
+    } catch {
+      return "The table can't be reached right now.";
     }
   }
-  async say(characterId: string, text: string, via: "voice" | "text") {
-    await this.post("say", { characterId, text, via });
+  private async post(path: string, body: unknown) {
+    const error = await this.ask(path, body);
+    if (error) this.set({ error });
+  }
+  async say(characterId: string, text: string, via: "voice" | "text", pointId?: string) {
+    await this.post("say", { characterId, text, via, ...(pointId ? { pointId } : {}) });
+  }
+  protected send(characterId: string, action: HeroAction, faces: number[]) {
+    return this.ask("act", { characterId, action, faces });
+  }
+  move(id: string, x: number, y: number) {
+    return this.ask("move", { id, x, y });
   }
   async roll(requestId: string) {
     const p = this.snap.state.pendingChecks[requestId];
@@ -482,9 +601,6 @@ export class RemoteClient extends BaseClient {
   async undo(eventId: string) {
     await this.post("undo", { eventId });
   }
-  async move(id: string, x: number, y: number, revealed: [number, number][]) {
-    await this.post("move", { id, x, y, revealed });
-  }
   override close() {
     this.closed = true;
     this.ws?.close();
@@ -492,21 +608,63 @@ export class RemoteClient extends BaseClient {
   }
 }
 
+interface Shared {
+  client: TableClient;
+  rules: Ruleset;
+  users: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+/**
+ * One client per table on this device, however many screens show it. Two
+ * hosts for one table would fight over its room code, and phones could end up
+ * talking to the one nobody is looking at.
+ */
+const clients = new Map<string, Shared>();
+
+function letGo(id: string, shared: Shared, wait: number) {
+  clearTimeout(shared.timer);
+  shared.timer = setTimeout(() => {
+    if (shared.users > 0) return;
+    shared.client.close();
+    if (clients.get(id) === shared) clients.delete(id);
+  }, wait);
+}
+
+function sharedClient(meta: TableMeta, rules: Ruleset): Shared {
+  const old = clients.get(meta.id);
+  if (old?.rules === rules) return old;
+  old?.client.close();
+  const client =
+    meta.mode === "remote"
+      ? new RemoteClient(meta, rules)
+      : meta.mode === "host"
+        ? new HostClient(meta, rules)
+        : new LocalClient(meta, rules);
+  const shared: Shared = { client, rules, users: 0 };
+  clients.set(meta.id, shared);
+  // A render that never reaches the screen must not leave a client running.
+  letGo(meta.id, shared, 20_000);
+  return shared;
+}
+
 export function useTableClient(meta: TableMeta | undefined, rules: Ruleset): TableClient | null {
-  const client = useMemo(
-    () =>
-      meta
-        ? meta.mode === "remote"
-          ? new RemoteClient(meta, rules)
-          : meta.mode === "host"
-            ? new HostClient(meta, rules)
-            : new LocalClient(meta, rules)
-        : null,
+  const shared = useMemo(
+    () => (meta ? sharedClient(meta, rules) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [meta?.id, rules],
   );
-  useEffect(() => () => client?.close(), [client]);
-  return client;
+  const id = meta?.id;
+  useEffect(() => {
+    if (!shared || !id) return;
+    shared.users++;
+    clearTimeout(shared.timer);
+    return () => {
+      shared.users--;
+      // Moving between the TV view and the table keeps the phones connected.
+      letGo(id, shared, 800);
+    };
+  }, [shared, id]);
+  return shared?.client ?? null;
 }
 
 const EMPTY: TableSnapshot = {
