@@ -300,6 +300,8 @@ export function drawLightAndFog(
   cell: number,
   visible: Set<string>,
   explored: Set<string>,
+  /** What the unknown looks like. */
+  dark = "#0e0805",
 ) {
   ctx.save();
   for (const l of m.lights) {
@@ -322,7 +324,7 @@ export function drawLightAndFog(
   small.width = m.width + 2;
   small.height = m.height + 2;
   const sc = small.getContext("2d")!;
-  sc.fillStyle = "#0e0805";
+  sc.fillStyle = dark;
   sc.fillRect(0, 0, small.width, small.height);
   const img = sc.getImageData(0, 0, small.width, small.height);
   for (let y = 0; y < m.height; y++)

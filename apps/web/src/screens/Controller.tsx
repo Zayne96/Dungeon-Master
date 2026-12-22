@@ -1,7 +1,8 @@
 /**
- * The phone as a game controller: one screen, no page scrolling. Your hero at
- * the top, whose move it is, the Dungeon Master's latest words, and big
- * buttons for what you can do now. The TV carries the board and the voice.
+ * The phone as a game controller: one screen, no page scrolling, nothing to
+ * get lost in. Your hero and what is left of your turn at the top, the
+ * Dungeon Master's latest words, the board, and under it what you can do
+ * right now. Moving never takes the controls away.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -13,30 +14,95 @@ import {
   type CharacterSheet,
   type GameEvent,
   type Ruleset,
+  type ScenePoint,
+  type Spell,
 } from "@dnd/rules-engine";
-import type { Waiting } from "@dnd/dm";
-import { Board3D } from "../components/board3d/Board3D";
-import { heroModel } from "../components/board3d/assets";
+import {
+  attacksOf,
+  besideSpot,
+  canSecondWind,
+  castable,
+  feetLeft,
+  healingItem,
+  hitChance,
+  isBonusSpell,
+  isFriendly,
+  itemsLeft,
+  nearestFoe,
+  planAttack,
+  spellMode,
+  worth,
+  provokes,
+  slotFor,
+  slotsOf,
+  spellBlocked,
+  tacticalTip,
+  type HeroAction,
+  type Waiting,
+} from "@dnd/dm";
+import { Diorama } from "../components/board3d/Diorama";
+import { useTheme } from "../components/board3d/stage";
+import { Moments } from "../components/Moments";
+import { SpeedPicker } from "../components/SpeedPicker";
+import { type BoardTap } from "../components/TopBoard";
+import { foeModel, folkModel, heroModel } from "../components/board3d/logic";
+import { pace } from "../state/stores";
 import { Icon } from "../components/Icon";
-import { InkReveal } from "../components/Ink";
 import { href } from "../state/router";
 import { setController, type TableClient, type TableMeta } from "../state/tables";
 import { useSpeechInput } from "../state/voice";
 import { ReminderToggle, StoryLine } from "./Table";
 
-type Tab = "act" | "map" | "sheet" | "kit" | "story";
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "act", label: "Act", icon: "sword" },
-  { id: "map", label: "Map", icon: "map" },
-  { id: "sheet", label: "Sheet", icon: "scroll" },
-  { id: "kit", label: "Kit", icon: "bag" },
-  { id: "story", label: "Story", icon: "book" },
-];
+type Page = "hero" | "story";
+/** What the panel under the board is showing. */
+type Panel =
+  | { kind: "main" }
+  | { kind: "foe"; id: string }
+  | { kind: "spells" }
+  | { kind: "spell"; spell: Spell }
+  | { kind: "items" }
+  | { kind: "item"; item: string }
+  | { kind: "help"; hands?: boolean }
+  | { kind: "more" };
+const MAIN: Panel = { kind: "main" };
 
-const portrait = (classId: string) =>
-  new URL(`./portraits/${heroModel(classId)}.png`, document.baseURI).href;
+const portrait = (model: string) => new URL(`./portraits/${model}.png`, document.baseURI).href;
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, " ");
+
+interface Choice {
+  key: string;
+  label: string;
+  sub?: string | undefined;
+  icon?: string;
+  face?: string;
+  /** Why it can't be picked now. */
+  no?: string | null | undefined;
+  tone?: "lead" | "end";
+  /** Average damage, to put the best option first. */
+  worth?: number;
+  run: () => void;
+}
+
+const wayIcon = (label: string) =>
+  /^(talk|ask)/i.test(label)
+    ? "chat"
+    : /^look/i.test(label)
+      ? "eye"
+      : /rest/i.test(label)
+        ? "heart"
+        : "compass";
+
+/** The id of the last word or roll the DM has not answered yet, if any. */
+export function owedTo(events: GameEvent[]): string | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "player.said" || (e.type === "roll" && e.answers)) return e.id;
+    if (e.type === "narration" || e.type === "check.requested" || e.type === "scene.set")
+      return null;
+  }
+  return null;
+}
 
 export function Controller({
   meta,
@@ -44,12 +110,12 @@ export function Controller({
   state: s,
   thinking,
   connected,
+  error,
   events,
   heroes,
   ruleset,
   map,
   nameOf,
-  stepsFor,
   waiting,
   suggestions,
 }: {
@@ -58,413 +124,974 @@ export function Controller({
   state: CampaignState;
   thinking: boolean;
   connected: boolean;
+  error: string | null;
   events: GameEvent[];
   heroes: Character[];
   ruleset: Ruleset;
   map: GameMap | null;
   nameOf: (id: string) => string;
-  stepsFor: (id: string) => number;
   waiting: Waiting;
   suggestions: string[];
 }) {
-  const [tab, setTab] = useState<Tab>("act");
+  const [page, setPage] = useState<Page | null>(null);
+  const [panel, setPanel] = useState<Panel>(MAIN);
   const [menu, setMenu] = useState(false);
-  const [targeting, setTargeting] = useState(false);
+  const [step, setStep] = useState<{ to: Pt; feet: number; path: Pt[] } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
   const mine = meta.heroIds.filter((id) => s.party[id]);
   const turnId = s.combat ? (s.combat.order[s.combat.turn]?.id ?? null) : null;
   const [pick, setPick] = useState<string | null>(null);
   // Follow whichever of your heroes is up
   useEffect(() => {
     if (turnId && mine.includes(turnId)) setPick(turnId);
+    setPanel(MAIN);
+    setStep(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turnId]);
+  }, [turnId, s.scene?.title]);
   const heroId = pick && mine.includes(pick) ? pick : (mine[0] ?? meta.heroIds[0] ?? "");
   const c = s.party[heroId];
   const h = heroes.find((x) => x.id === heroId);
-  const sheet: CharacterSheet | null = useMemo(() => {
-    if (!h) return null;
-    try {
-      return deriveSheet(h, ruleset);
-    } catch {
-      return null;
-    }
-  }, [h, ruleset]);
+  const sheets = useMemo(
+    () =>
+      heroes.flatMap((x) => {
+        try {
+          return s.party[x.id] ? [deriveSheet(x, ruleset)] : [];
+        } catch {
+          return [];
+        }
+      }),
+    [heroes, ruleset, s.party],
+  );
+  const sheet = sheets.find((x) => x.character.id === heroId) ?? null;
+  const speed = sheet?.speed ?? 30;
 
+  const fighting = Boolean(s.combat);
   const myTurn = Boolean(turnId && turnId === heroId);
+  const down = Boolean(c && c.hp.current <= 0);
   const myRolls = Object.entries(s.pendingChecks).filter(([, p]) =>
     meta.heroIds.includes(p.characterId),
   );
+  const rolling = Object.keys(s.pendingChecks).length > 0;
+  // The DM owes an answer to the last thing said or rolled. Until it lands the
+  // buttons wait, so an eager second tap can't start the same thing again.
+  const due = owedTo(events);
+  const [late, setLate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!due) return;
+    const t = setTimeout(() => setLate(due), 8000);
+    return () => clearTimeout(t);
+  }, [due]);
+  const busy = thinking || rolling || sending || Boolean(due && due !== late);
+  const budget = s.combat?.budget;
+  const feet = fighting ? feetLeft(s, heroId, speed) : Infinity;
+
+  // One message at a time, gone when read
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+  useEffect(() => {
+    if (error) setToast(error);
+  }, [error]);
+
+  const asking = useRef(false);
+  const once = useCallback(async (send: () => Promise<unknown>) => {
+    if (asking.current) return;
+    asking.current = true;
+    setSending(true);
+    try {
+      await send();
+    } finally {
+      asking.current = false;
+      setSending(false);
+    }
+  }, []);
   const say = useCallback(
-    (text: string, via: "voice" | "text" = "text") => {
+    (text: string, via: "voice" | "text" = "text", pointId?: string) => {
       if (!heroId || !text.trim()) return;
-      void client.say(heroId, text.trim(), via);
+      setPage(null);
+      setPanel(MAIN);
+      setReading(false);
+      void once(() => client.say(heroId, text.trim(), via, pointId));
     },
-    [client, heroId],
+    [client, heroId, once],
   );
-  const busy = thinking || Object.keys(s.pendingChecks).length > 0;
-
-  // The Dungeon Master's latest words
-  const latest = [...events].reverse().find((e) => e.type === "narration");
-  const lastSaid = [...events].reverse().find((e) => e.type === "player.said");
-
-  // Banner: whose move is it?
-  const banner = thinking
-    ? { tone: "dm", icon: "quill", text: "The Dungeon Master considers…", aside: "" }
-    : myRolls.length
-      ? {
-          tone: "mine",
-          icon: "d20",
-          text: `Roll for ${myRolls[0]![1].label}`,
-          aside: nameOf(myRolls[0]![1].characterId),
-        }
-      : s.combat
-        ? myTurn
-          ? {
-              tone: "mine",
-              icon: "sword",
-              text: `Your turn · Round ${s.combat.round}`,
-              aside: sheet ? `Move ${sheet.speed} ft · Action · Bonus` : "Move · Action · Bonus",
-            }
-          : {
-              tone: "wait",
-              icon: "sword",
-              text: `${turnId ? nameOf(turnId) : "Someone"}'s turn`,
-              aside: `Round ${s.combat.round}`,
-            }
-        : waiting.kind === "roll"
-          ? {
-              tone: "wait",
-              icon: "d20",
-              text: `${waiting.heroIds.map(nameOf).join(" and ")} to roll`,
-              aside: "",
-            }
-          : {
-              tone: "calm",
-              icon: "compass",
-              text: s.scene?.title ?? "The tale begins",
-              aside: "Anyone may act",
-            };
-
-  const foes = Object.values(s.monsters).filter((m) => m.hp.current > 0);
-  const weapon = sheet?.attacks[0];
-  const caster = Boolean(sheet?.spellcasting);
-  const combatActions: {
-    icon: string;
-    label: string;
-    sub: string;
-    run: () => void;
-    tone?: string;
-  }[] = [
-    {
-      icon: "sword",
-      label: "Attack",
-      sub: weapon?.name ?? "weapon",
-      run: () => setTargeting(true),
-    },
-    { icon: "boot", label: "Move", sub: "on the board", run: () => setTab("map") },
-    { icon: "shield", label: "Dodge", sub: "action", run: () => say("I take the Dodge action.") },
-    { icon: "wind", label: "Dash", sub: "action", run: () => say("I Dash.") },
-    caster
-      ? { icon: "spark", label: "Cast", sub: "a spell", run: () => setTab("sheet") }
-      : h?.classId === "fighter"
-        ? {
-            icon: "heart",
-            label: "Second Wind",
-            sub: "bonus action",
-            run: () => say("I use Second Wind."),
-          }
-        : { icon: "hide", label: "Hide", sub: "action", run: () => say("I try to hide.") },
-    { icon: "flask", label: "Item", sub: "use something", run: () => setTab("kit") },
-    { icon: "help", label: "Help", sub: "an ally", run: () => say("I Help my nearest ally.") },
-    { icon: "door", label: "Disengage", sub: "action", run: () => say("I Disengage.") },
-    { icon: "skip", label: "End turn", sub: "", run: () => say("I end my turn."), tone: "end" },
-  ];
-  const exploreActions = [
-    { icon: "chat", label: "Talk", sub: "say something", run: () => focusInput("I say: ") },
-    {
-      icon: "eye",
-      label: "Look around",
-      sub: sheet ? `Perception ${sign(sheet.skills.perception.modifier)}` : "",
-      run: () => say("I look around carefully."),
-    },
-    { icon: "compass", label: "Move on", sub: "explore", run: () => setTab("map") },
-    { icon: "hand", label: "Use or take", sub: "something here", run: () => focusInput("I ") },
-  ];
-
-  // Composer
-  const input = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState("");
-  const focusInput = (prefix: string) => {
-    setText(prefix);
-    requestAnimationFrame(() => input.current?.focus());
+  const act = async (action: HeroAction) => {
+    if (sending) return;
+    setSending(true);
+    setPage(null);
+    setReading(false);
+    const no = await client.act(heroId, action);
+    setSending(false);
+    if (no) return setToast(no);
+    setPanel(MAIN);
+    setStep(null);
+    navigator.vibrate?.(12);
   };
+  const walk = async (to: Pt) => {
+    setStep(null);
+    const no = await client.move(heroId, to.x, to.y);
+    if (no) setToast(no);
+    return !no;
+  };
+
+  // The Dungeon Master's latest words. A new passage opens in full over the
+  // board, because reading it here is quicker than waiting for the voice.
+  const latest = [...events].reverse().find((e) => e.type === "narration");
+  const [reading, setReading] = useState(false);
+  const readId = useRef<string | null>(null);
+  useEffect(() => {
+    if (latest?.type !== "narration" || readId.current === latest.id) return;
+    readId.current = latest.id;
+    setReading(!latest.aside && latest.text.length > 170);
+  }, [latest]);
+
+  const visit = async (p: ScenePoint) => {
+    if (busy) return;
+    // Walk over first, so the board tells the same story
+    if (map && p.x !== undefined && p.y !== undefined && p.kind !== "way") {
+      const to = besideSpot(s, heroId, { x: p.x, y: p.y });
+      if (to) await client.move(heroId, to.x, to.y);
+    }
+    say(
+      p.kind === "person"
+        ? `I talk to ${p.label}.`
+        : p.kind === "way"
+          ? `We head on to ${p.label}.`
+          : `I take a closer look at ${lower(p.label)}.`,
+      "text",
+      p.id,
+    );
+  };
+
+  const onTap = (t: BoardTap) => {
+    if (reading) return setReading(false);
+    if (t.kind === "point") return void visit(t.point);
+    if (t.kind === "creature") {
+      setStep(null);
+      if (s.monsters[t.id]) return setPanel({ kind: "foe", id: t.id });
+      const p = s.party[t.id];
+      return setToast(p ? `${p.name}: ${p.hp.current} of ${p.hp.max} hit points` : null);
+    }
+    if (t.feet === null || !t.path) {
+      setStep(null);
+      if (!fighting) return setToast("There is no way there yet.");
+      return setToast(
+        !myTurn
+          ? `Wait for your turn. ${turnId ? nameOf(turnId) : "Someone"} is up.`
+          : feet > 0
+            ? `Too far. You have ${feet} ft left.`
+            : "You have no movement left this turn.",
+      );
+    }
+    if (!fighting) return void walk(t.at);
+    setStep({ to: t.at, feet: t.feet, path: t.path });
+  };
+
+  // ---- What you can do now ----
+  const caster = sheet?.spellcasting;
+  const slots = sheet ? slotsOf(sheet, c) : { max: [], left: [] };
+  const spells = useMemo(() => (sheet ? castable(sheet, ruleset) : []), [sheet, ruleset]);
+  const foes = Object.values(s.monsters).filter((m) => m.hp.current > 0);
+  const foe = panel.kind === "foe" ? s.monsters[panel.id] : undefined;
+  const usedAction = budget?.action ? "Action used" : null;
+  const usedBonus = budget?.bonus ? "Bonus used" : null;
+  const kit = sheet ? itemsLeft(sheet, c) : [];
+  const potion = kit.find((x) => healingItem(x.item));
+
+  const spellChoice = (sp: Spell, foeId?: string): Choice => {
+    const slot = slotFor(sp, slots.left);
+    const spent = isBonusSpell(sp) ? usedBonus : usedAction;
+    const blocked = foeId ? spellBlocked(s, heroId, foeId, sp) : null;
+    const target = foeId ? s.monsters[foeId] : undefined;
+    const odds =
+      target && caster
+        ? hitChance(caster.attackBonus, target.ac, spellMode(s, heroId, target.id, sp))
+        : 0;
+    const how =
+      sp.effect?.kind === "attack" && target && caster
+        ? `${odds}%`
+        : sp.effect?.kind === "save" && caster
+          ? `${sp.effect.save?.toUpperCase()} save ${caster.saveDc}`
+          : sp.effect?.kind === "heal"
+            ? "heals"
+            : "";
+    return {
+      key: sp.id,
+      label: sp.name,
+      ...(sp.level === 0 && sp.effect?.kind === "attack" && target && caster
+        ? {
+            worth: worth(odds, sp.effect.dice ?? "0"),
+          }
+        : {}),
+      icon: isFriendly(sp) ? "heart" : "spark",
+      sub: [how, sp.level ? `slot ${slot ?? sp.level}` : "free", isBonusSpell(sp) ? "bonus" : ""]
+        .filter(Boolean)
+        .join(" · "),
+      no: slot === null ? "No slots left" : (spent ?? blocked),
+      run: () =>
+        foeId
+          ? void act({ type: "cast", spellId: sp.id, targetId: foeId })
+          : setPanel({ kind: "spell", spell: sp }),
+    };
+  };
+  const friends = (run: (id: string) => void, no: (id: string) => string | null): Choice[] =>
+    Object.values(s.party)
+      .filter((p) => !p.hp.dead)
+      .map((p) => ({
+        key: p.id,
+        label: p.id === heroId ? "Myself" : p.name,
+        face: portrait(heroModel(heroes.find((x) => x.id === p.id)?.classId ?? "")),
+        sub: `${p.hp.current}/${p.hp.max} HP`,
+        no: no(p.id),
+        run: () => run(p.id),
+      }));
+  const whole = (id: string) => {
+    const p = s.party[id]!;
+    return p.hp.current >= p.hp.max ? "Not hurt" : null;
+  };
+
+  let title = "";
+  let choices: Choice[] = [];
+  if (panel.kind === "foe" && foe && sheet) {
+    title = foe.name;
+    choices = [
+      ...attacksOf(sheet).map((w): Choice => {
+        const plan = planAttack(s, heroId, foe.id, w, speed);
+        const odds = hitChance(w.attackBonus, foe.ac, plan.mode);
+        return {
+          key: w.itemId,
+          label: w.name,
+          icon: plan.ranged ? "bow" : "sword",
+          sub: `${odds}% · ${w.damage}${plan.approach ? ` · walk ${plan.approach.feet} ft` : ""}`,
+          no: usedAction ?? (plan.ok ? null : plan.why),
+          worth: worth(odds, w.damage),
+          run: () => void act({ type: "attack", targetId: foe.id, weapon: w.itemId }),
+        };
+      }),
+      ...spells.filter((sp) => !isFriendly(sp)).map((sp) => spellChoice(sp, foe.id)),
+    ]
+      // What works comes first, and the best of it leads
+      .sort(
+        (a, b) => Number(Boolean(a.no)) - Number(Boolean(b.no)) || (b.worth ?? 0) - (a.worth ?? 0),
+      )
+      .map((x, i): Choice => (i === 0 && !x.no && x.worth ? { ...x, tone: "lead" } : x));
+  } else if (panel.kind === "spells") {
+    title = slots.max.length
+      ? `Spells · slots ${slots.max
+          .map((n, i) => (n ? `${slots.left[i]}/${n}` : ""))
+          .filter(Boolean)
+          .join("  ")}`
+      : "Spells";
+    choices = spells
+      .filter((sp) => fighting || sp.effect?.kind === "heal")
+      .map((sp) => spellChoice(sp));
+  } else if (panel.kind === "spell") {
+    const sp = panel.spell;
+    title = `${sp.name} on whom?`;
+    choices = isFriendly(sp)
+      ? friends(
+          (id) => void act({ type: "cast", spellId: sp.id, targetId: id }),
+          (id) =>
+            (sp.effect?.kind === "heal" ? whole(id) : null) ?? spellBlocked(s, heroId, id, sp),
+        )
+      : foes.map((m) => ({
+          ...spellChoice(sp, m.id),
+          key: m.id,
+          label: m.name,
+          face: portrait(foeModel(m.monsterId ?? m.name.toLowerCase()).model),
+        }));
+  } else if (panel.kind === "items") {
+    title = "Your pack";
+    choices = kit
+      .filter((x) => !sheet?.attacks.some((a) => a.itemId === x.item))
+      .sort((a, b) => Number(!healingItem(a.item)) - Number(!healingItem(b.item)))
+      .map((x) => ({
+        key: x.item,
+        label: `${cap(x.item)}${x.qty > 1 ? ` ×${x.qty}` : ""}`,
+        icon: healingItem(x.item) ? "flask" : "bag",
+        run: () => takeItem(x.item),
+      }));
+  } else if (panel.kind === "item") {
+    title = `${cap(panel.item)} for whom?`;
+    choices = friends(
+      (id) => void act({ type: "item", item: panel.item, targetId: id }),
+      (id) => whole(id) ?? (id === heroId ? usedBonus : usedAction),
+    );
+  } else if (panel.kind === "help") {
+    title = panel.hands ? "Lay on Hands" : "Help whom?";
+    choices = friends(
+      (id) => void act({ type: panel.hands ? "lay-on-hands" : "help", targetId: id }),
+      (id) => (panel.hands ? whole(id) : null) ?? usedAction,
+    ).filter((x) => panel.hands || x.key !== heroId);
+  } else if (panel.kind === "more") {
+    title = "More actions";
+    const simple = (
+      type: "dodge" | "dash" | "disengage" | "hide",
+      icon: string,
+      sub: string,
+    ): Choice => ({
+      key: type,
+      label: cap(type),
+      icon,
+      sub,
+      no: usedAction,
+      run: () => void act({ type }),
+    });
+    choices = [
+      simple("dodge", "shield", "harder to hit"),
+      simple("dash", "wind", `${speed} ft more`),
+      simple("disengage", "door", "walk away safely"),
+      simple("hide", "hide", sheet ? `Stealth ${sign(sheet.skills.stealth.modifier)}` : ""),
+      {
+        key: "help",
+        label: "Help",
+        icon: "hand",
+        sub: "a friend",
+        no: usedAction,
+        run: () => setPanel({ kind: "help" }),
+      },
+      {
+        key: "stunt",
+        label: "Something else",
+        icon: "quill",
+        sub: "tell the DM",
+        run: () => setTyping(true),
+      },
+    ];
+  }
+  const takeItem = (item: string) => {
+    setPage(null);
+    if (healingItem(item)) setPanel({ kind: "item", item });
+    else say(`I use my ${cap(item).toLowerCase()}.`);
+  };
+
+  // Class moves worth a button of their own
+  const special: Choice | null =
+    !sheet || !c
+      ? null
+      : sheet.class.id === "fighter" && canSecondWind(sheet, c)
+        ? {
+            key: "sw",
+            label: "Second Wind",
+            icon: "heart",
+            sub: "bonus · heals",
+            no: usedBonus,
+            run: () => void act({ type: "second-wind" }),
+          }
+        : sheet.class.id === "fighter" &&
+            sheet.level >= 2 &&
+            budget?.action &&
+            !c.featuresUsed?.includes("action-surge")
+          ? {
+              key: "as",
+              label: "Action Surge",
+              icon: "spark",
+              sub: "one more action",
+              run: () => void act({ type: "action-surge" }),
+            }
+          : sheet.class.id === "barbarian" && !s.combat?.stances?.[heroId]?.includes("raging")
+            ? {
+                key: "rage",
+                label: "Rage",
+                icon: "spark",
+                sub: "bonus",
+                no: usedBonus,
+                run: () => void act({ type: "rage" }),
+              }
+            : sheet.class.id === "paladin" && !c.featuresUsed?.includes("lay-on-hands")
+              ? {
+                  key: "loh",
+                  label: "Lay on Hands",
+                  icon: "heart",
+                  sub: "action · heals",
+                  no: usedAction,
+                  run: () => setPanel({ kind: "help", hands: true }),
+                }
+              : null;
+
+  const tip = useMemo(
+    () => (sheet && !rolling ? tacticalTip({ state: s, sheets, rules: ruleset }, heroId) : null),
+    [s, sheets, sheet, ruleset, heroId, rolling],
+  );
+  const best = fighting
+    ? // The one the tip talks about, so the words and the button agree
+      (foes.find((m) => tip?.includes(m.name)) ?? nearestFoe(s, heroId))
+    : undefined;
+  const fightMain: Choice[] = [
+    {
+      key: "attack",
+      label: "Attack",
+      icon: "sword",
+      sub: best ? best.name : "no foe",
+      no: usedAction,
+      tone: "lead",
+      run: () => best && setPanel({ kind: "foe", id: best.id }),
+    },
+    ...(spells.length
+      ? [
+          {
+            key: "cast",
+            label: "Cast",
+            icon: "spark",
+            sub: slots.left.some(Boolean) ? "a spell" : "cantrips",
+            run: () => setPanel({ kind: "spells" }),
+          } as Choice,
+        ]
+      : []),
+    ...(special ? [special] : []),
+    ...(potion
+      ? [
+          {
+            key: "potion",
+            label: "Potion",
+            icon: "flask",
+            sub: `${potion.qty} left`,
+            run: () => takeItem(potion.item),
+          } as Choice,
+        ]
+      : []),
+    {
+      key: "more",
+      label: "More",
+      icon: "dots",
+      sub: "dodge, dash…",
+      run: () => setPanel({ kind: "more" }),
+    },
+  ];
+
+  // Out of a fight: the DM's ideas first, then whoever and whatever else is here
+  const said = suggestions.join(" ").toLowerCase();
+  const seen = new Set(s.scene?.visited ?? []);
+  const explore: Choice[] = [
+    ...suggestions.map((x): Choice => ({ key: x, label: x, icon: wayIcon(x), run: () => say(x) })),
+    ...[...(s.scene?.points ?? [])]
+      .filter((p) => !said.includes(p.label.toLowerCase()))
+      .sort((a, b) => Number(seen.has(a.id)) - Number(seen.has(b.id)))
+      .map((p): Choice => ({
+        key: p.id,
+        label: p.kind === "way" && p.sub === "Go back" ? `Back to ${p.label}` : p.label,
+        icon: p.kind === "person" ? "chat" : p.kind === "way" ? "compass" : "eye",
+        run: () => void visit(p),
+      })),
+  ].slice(0, 4);
+  if (!suggestions.length && explore.length < 6 && !said.includes("look around"))
+    explore.unshift({
+      key: "look",
+      label: "Look around",
+      icon: "eye",
+      run: () => say("I look around."),
+    });
+
+  const spentUp = myTurn && Boolean(budget?.action);
+
+  // Speak or type
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState("");
   const voice = useSpeechInput(useCallback((t: string) => say(t, "voice"), [say]));
+  useEffect(() => {
+    if (voice.error) setToast(voice.error);
+  }, [voice.error]);
+
+  const pct = c ? Math.max(0, Math.min(1, c.hp.current / Math.max(1, c.hp.max))) : 1;
+  const risk = step ? provokes(s, heroId, step.to) : [];
+  const status = !connected
+    ? "Reconnecting to the table…"
+    : thinking
+      ? "The Dungeon Master is thinking…"
+      : fighting
+        ? myTurn
+          ? "Your turn"
+          : `${turnId ? nameOf(turnId) : "Someone"}'s turn`
+        : waiting.kind === "roll" && !myRolls.length
+          ? `${waiting.heroIds.map(nameOf).join(" and ")} to roll`
+          : (s.scene?.title ?? "The tale begins").replace(/^[A-Z]{1,2}\d{1,2}[a-z]?[.:]\s*/, "");
+
+  const grid = (list: Choice[], cols: 2 | 3, last?: React.ReactNode) => (
+    <div className={`ctl-grid cols-${cols}`}>
+      {list.map((a) => (
+        <button
+          key={a.key}
+          className={`ctl-act${a.tone && !a.no ? ` ${a.tone}` : ""}`}
+          // Refusals still answer a tap, with the reason
+          aria-disabled={Boolean(a.no) || busy}
+          onClick={() => (busy ? undefined : a.no ? setToast(a.no) : a.run())}
+        >
+          {a.face ? (
+            <img src={a.face} alt="" className="ctl-act-face" />
+          ) : (
+            <Icon name={a.icon ?? "spark"} size={20} />
+          )}
+          <span className="ctl-act-words">
+            <span className="ctl-act-label">{a.label}</span>
+            {(a.no || a.sub) && <span className="ctl-act-sub">{a.no || a.sub}</span>}
+          </span>
+        </button>
+      ))}
+      {last}
+    </div>
+  );
+
+  // The board runs behind everything; it needs to know what is covered
+  const topRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [insets, setInsets] = useState({ top: 150, bottom: 260 });
+  useEffect(() => {
+    const read = () => {
+      const top = topRef.current?.offsetHeight ?? 0;
+      const bottom = bottomRef.current?.offsetHeight ?? 0;
+      setInsets((v) => (v.top === top && v.bottom === bottom ? v : { top, bottom }));
+    };
+    const ro = new ResizeObserver(read);
+    if (topRef.current) ro.observe(topRef.current);
+    if (bottomRef.current) ro.observe(bottomRef.current);
+    return () => ro.disconnect();
+  }, []);
+  const [beat, setBeat] = useState(false);
+  const theme = useTheme(map, s.scene, s.name);
+  const words = latest?.type === "narration" ? latest : null;
+  const speaker =
+    words && words.speaker !== "Narrator" && words.speaker !== "The Dungeon Master"
+      ? words.speaker
+      : null;
 
   return (
-    <div className="ctl">
-      {/* Hero */}
-      <header className="ctl-hero">
-        <button
-          className="ctl-portrait"
-          onClick={() =>
-            mine.length > 1 && setPick(mine[(mine.indexOf(heroId) + 1) % mine.length]!)
-          }
-          aria-label={mine.length > 1 ? "Switch hero" : (c?.name ?? "Your hero")}
-        >
-          {h && <img src={portrait(h.classId)} alt="" />}
-          {mine.length > 1 && (
-            <span className="ctl-swap">
-              {mine.indexOf(heroId) + 1}/{mine.length}
-            </span>
-          )}
-        </button>
-        <div className="ctl-who">
-          <div className="ctl-name display">{c?.name ?? h?.name ?? "Your hero"}</div>
-          {sheet && (
-            <div className="ctl-sub">
-              {sheet.race.name} {sheet.class.name} · Level {sheet.level}
-            </div>
-          )}
-          {c && (
-            <>
-              <div className="ctl-hp" aria-label={`${c.hp.current} of ${c.hp.max} hit points`}>
-                <motion.i
-                  animate={{
-                    width: `${Math.max(0, Math.min(1, c.hp.current / Math.max(1, c.hp.max))) * 100}%`,
-                  }}
-                  className={c.hp.current / Math.max(1, c.hp.max) <= 0.35 ? "low" : ""}
-                />
-              </div>
-              <div className="ctl-chips">
-                <span className="ctl-stat">
-                  {c.hp.current}/{c.hp.max} HP{c.hp.temp ? ` +${c.hp.temp}` : ""}
+    <div
+      className={`ctl${fighting ? " fighting" : ""}${down ? " dying" : ""}`}
+      style={{ "--accent": theme.accent } as React.CSSProperties}
+    >
+      {map ? (
+        <Diorama
+          map={map}
+          state={s}
+          heroes={heroes}
+          heroId={heroId}
+          speed={speed}
+          canWalk={!down && !busy && (!fighting || myTurn)}
+          target={foe?.id ?? null}
+          path={step?.path ?? null}
+          onTap={onTap}
+          insets={insets}
+          mood={words?.mood}
+          sounds={meta.mode === "local"}
+        />
+      ) : (
+        <div className="ctl-empty flavour">{s.scene?.description ?? ""}</div>
+      )}
+      <div className="ctl-shade" aria-hidden="true" />
+      <div className="ctl-top" ref={topRef}>
+        <header className="ctl-hero">
+          <button
+            className="ctl-portrait"
+            onClick={() =>
+              mine.length > 1
+                ? setPick(mine[(mine.indexOf(heroId) + 1) % mine.length]!)
+                : setPage("hero")
+            }
+            aria-label={mine.length > 1 ? "Switch hero" : (c?.name ?? "Your hero")}
+          >
+            {h && <img src={portrait(heroModel(h.classId))} alt="" />}
+            {mine.length > 1 && (
+              <span className="ctl-swap">
+                {mine.indexOf(heroId) + 1}/{mine.length}
+              </span>
+            )}
+          </button>
+          <div className="ctl-who">
+            <div className="ctl-name-row">
+              <span className="ctl-name display">{c?.name ?? h?.name ?? "Your hero"}</span>
+              {c?.conditions.map((x) => (
+                <span key={x} className="ctl-chip bad">
+                  {cap(x)}
                 </span>
-                <span className="ctl-chip">AC {c.ac}</span>
-                {sheet && <span className="ctl-chip">Speed {sheet.speed}</span>}
-                {c.conditions.map((x) => (
-                  <span key={x} className="ctl-chip bad">
-                    {cap(x)}
+              ))}
+              {s.combat?.stances?.[heroId]
+                ?.filter((x) => ["dodging", "hidden", "helped", "raging", "disengaged"].includes(x))
+                .map((x) => (
+                  <span key={x} className="ctl-chip good">
+                    {x === "helped" ? "Advantage" : cap(x)}
                   </span>
                 ))}
+            </div>
+            {c && (
+              <div className="ctl-vitals">
+                <div className="ctl-hp" aria-label={`${c.hp.current} of ${c.hp.max} hit points`}>
+                  <motion.i
+                    initial={false}
+                    animate={{ width: `${pct * 100}%` }}
+                    className={pct <= 0.35 ? "low" : ""}
+                  />
+                  <span>
+                    {c.hp.current}/{c.hp.max}
+                    {c.hp.temp ? ` +${c.hp.temp}` : ""}
+                  </span>
+                </div>
+                <span className="ctl-ac" aria-label={`Armour class ${c.ac}`}>
+                  <Icon name="shield" size={15} /> {c.ac}
+                </span>
+              </div>
+            )}
+          </div>
+          <button className="ctl-menu-btn" onClick={() => setMenu(true)} aria-label="Menu">
+            <Icon name="dots" size={24} />
+          </button>
+        </header>
+
+        <div className={`ctl-banner ${myTurn || myRolls.length ? "mine" : ""}`} role="status">
+          <span className="ctl-banner-text">{status}</span>
+          {myTurn && !down ? (
+            <span className="ctl-pips">
+              <span className={budget?.action ? "off" : ""}>Action</span>
+              <span className={budget?.bonus ? "off" : ""}>Bonus</span>
+              <span className={feet > 0 ? "" : "off"}>{feet} ft</span>
+            </span>
+          ) : (
+            fighting && <span className="ctl-banner-aside">Round {s.combat!.round}</span>
+          )}
+        </div>
+
+        <button className="ctl-dm" onClick={() => words && setReading(true)}>
+          {speaker && (
+            <img className="ctl-dm-face" src={portrait(folkModel(speaker).model)} alt="" />
+          )}
+          <span className="ctl-dm-words">
+            {speaker && <span className="ctl-dm-who small-caps">{speaker}</span>}
+            <span className="ctl-dm-text flavour">
+              {words?.text ?? "The tale is about to begin."}
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <main className="ctl-body">
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              key={toast}
+              className="ctl-toast"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              role="alert"
+              onClick={() => setToast(null)}
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      <div className="ctl-bottom" ref={bottomRef}>
+        <section className="ctl-dock" aria-label="What you can do">
+          {myRolls.length > 0 ? (
+            myRolls.slice(0, 1).map(([rid, p]) => (
+              <motion.button
+                key={rid}
+                className="ctl-roll"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                whileTap={{ scale: 0.97 }}
+                disabled={sending}
+                onClick={() => void once(() => client.roll(rid))}
+              >
+                <span className="ctl-roll-die" aria-hidden="true">
+                  <Icon name="d20" size={34} />
+                </span>
+                <span className="ctl-roll-what">
+                  <span className="display">
+                    {p.kind === "roll" ? `Roll ${p.dice}` : `Roll ${p.label}`}
+                  </span>
+                  <span className="ctl-sub">
+                    {nameOf(p.characterId)}
+                    {p.dc ? ` needs ${p.dc} or more` : ""}
+                    {p.mode && p.mode !== "normal" ? ` · ${p.mode}` : ""}
+                  </span>
+                </span>
+              </motion.button>
+            ))
+          ) : step ? (
+            <>
+              {risk.length > 0 && (
+                <p className="ctl-tip warn">
+                  {risk.map(nameOf).join(" and ")} will get a free swing at you.
+                </p>
+              )}
+              <div className="ctl-pair">
+                <button className="ctl-back" onClick={() => setStep(null)}>
+                  Cancel
+                </button>
+                <button className="ctl-go" onClick={() => void walk(step.to)}>
+                  <Icon name="boot" size={22} /> Walk here · {step.feet} ft
+                </button>
+              </div>
+            </>
+          ) : panel.kind !== "main" && (panel.kind !== "foe" || foe) ? (
+            <>
+              <div className="ctl-dock-head">
+                <button className="ctl-back" onClick={() => setPanel(MAIN)}>
+                  <Icon name="back" size={18} /> Back
+                </button>
+                <span className="ctl-dock-title display">{title}</span>
+                {foe && (
+                  <span className="ctl-sub">
+                    {foe.hp.current}/{foe.hp.max} HP · AC {foe.ac}
+                  </span>
+                )}
+                {foe && foes.length > 1 && (
+                  <button
+                    className="ctl-back"
+                    onClick={() =>
+                      setPanel({
+                        kind: "foe",
+                        id: foes[(foes.findIndex((x) => x.id === foe.id) + 1) % foes.length]!.id,
+                      })
+                    }
+                  >
+                    Next
+                  </button>
+                )}
+              </div>
+              {foe && !myTurn ? (
+                <p className="ctl-tip">
+                  {foe.name} is in your sights. You can strike on your turn.
+                </p>
+              ) : (
+                <div className="ctl-dock-list">
+                  {choices.length ? (
+                    grid(choices, 2)
+                  ) : (
+                    <p className="ctl-tip">Nothing here to use.</p>
+                  )}
+                </div>
+              )}
+            </>
+          ) : fighting ? (
+            myTurn && !down ? (
+              <>
+                {tip && <p className="ctl-tip">{tip}</p>}
+                {grid(
+                  fightMain,
+                  3,
+                  <button
+                    className={`ctl-end${spentUp ? " glow" : ""}`}
+                    style={{ gridColumn: `span ${3 - (fightMain.length % 3)}` }}
+                    disabled={busy}
+                    onClick={() => void act({ type: "end-turn" })}
+                  >
+                    End turn
+                  </button>,
+                )}
+              </>
+            ) : (
+              <div className="ctl-wait">
+                <p className="ctl-tip">
+                  {down
+                    ? c?.hp.stable
+                      ? "You are out cold but stable. Healing gets you up."
+                      : "You are down. Friends can use Help, a potion or a spell to get you up."
+                    : `${turnId ? nameOf(turnId) : "Someone"} is up. Tap a foe to plan your next move.`}
+                </p>
+                <Order s={s} heroes={heroes} />
+              </div>
+            )
+          ) : (
+            <>
+              {grid(explore, 2)}
+              <div className="ctl-pair">
+                <button className="ctl-back" disabled={busy} onClick={() => say("What can we do?")}>
+                  <Icon name="help" size={18} /> Ask the DM
+                </button>
+                {c && c.hp.current < c.hp.max && potion && (
+                  <button
+                    className="ctl-back"
+                    disabled={busy}
+                    onClick={() => takeItem(potion.item)}
+                  >
+                    <Icon name="flask" size={18} /> Potion
+                  </button>
+                )}
+                {c && c.hp.current < c.hp.max && spells.some((x) => x.effect?.kind === "heal") && (
+                  <button
+                    className="ctl-back"
+                    disabled={busy}
+                    onClick={() => setPanel({ kind: "spells" })}
+                  >
+                    <Icon name="spark" size={18} /> Heal
+                  </button>
+                )}
+                <button
+                  className="ctl-back"
+                  disabled={busy}
+                  onClick={() => say("We take a short rest.")}
+                >
+                  <Icon name="heart" size={18} /> Rest
+                </button>
               </div>
             </>
           )}
-        </div>
-        <button className="ctl-menu-btn" onClick={() => setMenu(true)} aria-label="Menu">
-          <Icon name="dots" size={26} />
-        </button>
-      </header>
+        </section>
 
-      {/* Whose move */}
-      <div className={`ctl-banner ${banner.tone}`} role="status">
-        <Icon name={banner.icon} size={18} />
-        <span className="ctl-banner-text">{banner.text}</span>
-        {banner.aside && <span className="ctl-banner-aside">{banner.aside}</span>}
-        {!connected && <span className="ctl-banner-aside bad">Reconnecting…</span>}
+        <nav className="ctl-tabs" aria-label="Controller">
+          <button className={!page ? "on" : ""} onClick={() => setPage(null)} aria-current={!page}>
+            <Icon name="map" size={22} />
+            <span>Play</span>
+          </button>
+          <button
+            className={page === "hero" ? "on" : ""}
+            onClick={() => setPage("hero")}
+            aria-current={page === "hero"}
+          >
+            <Icon name="scroll" size={22} />
+            <span>Hero</span>
+          </button>
+          <button
+            className={`ctl-mic${voice.listening ? " on" : ""}`}
+            onClick={
+              voice.supported ? (voice.listening ? voice.stop : voice.start) : () => setTyping(true)
+            }
+            aria-label={voice.listening ? "Stop listening" : "Speak to the Dungeon Master"}
+          >
+            <Icon name="mic" size={26} />
+          </button>
+          <button
+            className={page === "story" ? "on" : ""}
+            onClick={() => setPage("story")}
+            aria-current={page === "story"}
+          >
+            <Icon name="book" size={22} />
+            <span>Story</span>
+          </button>
+          <button onClick={() => setTyping(true)}>
+            <Icon name="quill" size={22} />
+            <span>Type</span>
+          </button>
+        </nav>
       </div>
 
-      {/* Body */}
-      <main className={`ctl-body tab-${tab}`}>
-        {tab === "act" && (
-          <>
-            <button className="ctl-dm" onClick={() => setTab("story")} aria-label="Open the story">
-              <div className="ctl-dm-who small-caps">
-                {latest?.type === "narration" && latest.speaker !== "Narrator"
-                  ? latest.speaker
-                  : "The Dungeon Master"}
-              </div>
-              {latest?.type === "narration" ? (
-                <InkReveal key={latest.id} text={latest.text} className="ctl-dm-text flavour" />
-              ) : (
-                <p className="ctl-dm-text flavour">The tale is about to begin. Watch the TV.</p>
-              )}
-              {lastSaid?.type === "player.said" && lastSaid.at > (latest?.at ?? "") && (
-                <div className="ctl-dm-you">
-                  {nameOf(lastSaid.characterId)}: “{lastSaid.text}”
-                </div>
-              )}
-            </button>
-
-            <AnimatePresence>
-              {myRolls.slice(0, 2).map(([rid, p]) => (
-                <motion.div
-                  key={rid}
-                  className="ctl-roll"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                >
-                  <div className="ctl-roll-die" aria-hidden="true">
-                    <Icon name="d20" size={34} />
-                  </div>
-                  <div className="ctl-roll-what">
-                    <div className="display">{p.label}</div>
-                    <div className="ctl-sub">
-                      {nameOf(p.characterId)}
-                      {p.dc ? ` · DC ${p.dc}` : ""}
-                      {p.mode && p.mode !== "normal" ? ` · ${p.mode}` : ""}
-                    </div>
-                  </div>
-                  <motion.button
-                    className="ctl-roll-btn"
-                    whileTap={{ scale: 0.92, rotate: -4 }}
-                    onClick={() => void client.roll(rid)}
-                  >
-                    {p.kind === "roll" ? `Roll ${p.dice}` : "Roll"}
-                  </motion.button>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-
-            {!myRolls.length && suggestions.length > 0 && (
-              <div className="ctl-suggest">
-                {suggestions.slice(0, 3).map((x) => (
-                  <button key={x} className="ctl-pill" disabled={busy} onClick={() => say(x)}>
-                    {x}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {!myRolls.length &&
-              (targeting ? (
-                <div className="ctl-targets">
-                  <div className="ctl-targets-head small-caps">
-                    Attack with {weapon?.name ?? "your weapon"}
-                    {weapon ? ` · ${sign(weapon.attackBonus)} to hit · ${weapon.damage}` : ""}
-                  </div>
-                  <div className="ctl-grid cols-2">
-                    {foes.map((f) => (
-                      <button
-                        key={f.id}
-                        className="ctl-act"
-                        disabled={busy}
-                        onClick={() => {
-                          setTargeting(false);
-                          say(
-                            `I attack the ${f.name}${weapon ? ` with my ${weapon.name.toLowerCase()}` : ""}.`,
-                          );
-                        }}
-                      >
-                        <span className="ctl-act-label">{f.name}</span>
-                        <span className="ctl-act-sub">
-                          {f.hp.current}/{f.hp.max} HP · AC {f.ac}
-                        </span>
-                      </button>
-                    ))}
-                    {!foes.length && <p className="ctl-sub">No foe in sight.</p>}
-                    <button className="ctl-act end" onClick={() => setTargeting(false)}>
-                      <span className="ctl-act-label">Back</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className={`ctl-grid ${s.combat ? "cols-3" : "cols-2"}`}>
-                  {(s.combat ? combatActions : exploreActions).map((a, i) => (
-                    <motion.button
-                      key={a.label}
-                      className={`ctl-act${"tone" in a && a.tone ? ` ${a.tone}` : ""}${i === 0 && (myTurn || !s.combat) ? " lead" : ""}`}
-                      disabled={busy || (Boolean(s.combat) && !myTurn)}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={a.run}
-                    >
-                      <Icon name={a.icon} size={s.combat ? 22 : 26} />
-                      <span className="ctl-act-label">{a.label}</span>
-                      {a.sub && <span className="ctl-act-sub">{a.sub}</span>}
-                    </motion.button>
-                  ))}
-                </div>
-              ))}
-          </>
-        )}
-
-        {tab === "map" &&
-          (map ? (
-            <Board3D
-              map={map}
-              state={s}
-              heroes={heroes}
-              movable={meta.heroIds}
-              stepsFor={stepsFor}
-              onMove={(hid: string, to: Pt, revealed: [number, number][]) =>
-                void client.move(hid, to.x, to.y, revealed)
-              }
-              compact
-            />
-          ) : (
-            <p className="ctl-empty flavour">
-              No map for this scene. Listen to the Dungeon Master.
-            </p>
-          ))}
-
-        {tab === "sheet" && sheet && <SheetTab sheet={sheet} say={say} busy={busy} />}
-        {tab === "kit" && h && <KitTab hero={h} sheet={sheet} c={c} say={say} busy={busy} />}
-        {tab === "story" && (
-          <div className="ctl-story">
-            {events.slice(-60).map((e) => (
-              <StoryLine key={e.id} e={e} fresh={false} nameOf={nameOf} />
-            ))}
-            <StoryEnd n={events.length} />
-          </div>
-        )}
-      </main>
-
-      {/* Speak or type */}
-      <form
-        className="ctl-say"
-        onSubmit={(e) => {
-          e.preventDefault();
-          say(text);
-          setText("");
-          input.current?.blur();
-        }}
-      >
-        <input
-          ref={input}
-          className="ctl-input hand-input"
-          placeholder={
-            voice.listening
-              ? voice.interim || "Listening…"
-              : `Say what ${c?.name ?? "your hero"} does…`
-          }
-          value={voice.listening ? voice.interim : text}
-          onChange={(e) => setText(e.target.value)}
-          disabled={thinking || voice.listening}
-          aria-label="Your action"
-          enterKeyHint="send"
-        />
-        {text.trim() ? (
-          <button className="ctl-mic" type="submit" aria-label="Send">
-            <Icon name="send" size={26} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`ctl-mic${voice.listening ? " on" : ""}`}
-            onClick={voice.listening ? voice.stop : voice.start}
-            disabled={thinking || !voice.supported}
-            aria-label={voice.listening ? "Stop listening" : "Speak your action"}
-          >
-            <Icon name="mic" size={28} />
-          </button>
-        )}
-      </form>
-
-      <nav className="ctl-tabs" aria-label="Controller">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            className={tab === t.id ? "on" : ""}
-            onClick={() => setTab(t.id)}
-            aria-current={tab === t.id}
-          >
-            <Icon name={t.icon} size={22} />
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </nav>
+      <Moments state={s} quiet={Boolean(page || typing || menu)} onBusy={setBeat} />
 
       <AnimatePresence>
+        {reading && words && !beat && (
+          <motion.div
+            className="ctl-reading"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setReading(false)}
+          >
+            <motion.div
+              className="ctl-scroll"
+              initial={{ scaleY: 0.2, opacity: 0 }}
+              animate={{ scaleY: 1, opacity: 1 }}
+              exit={{ scaleY: 0.4, opacity: 0 }}
+              transition={{ duration: 0.34 / pace(), ease: [0.2, 0.9, 0.3, 1] }}
+            >
+              <div className="ctl-scroll-in">
+                {speaker && <span className="ctl-dm-who small-caps">{speaker}</span>}
+                <p className="flavour">{words.text}</p>
+              </div>
+              <button className="ctl-dm-go">Continue</button>
+            </motion.div>
+          </motion.div>
+        )}
+        {voice.listening && (
+          <motion.div
+            className="ctl-hearing"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+          >
+            {voice.interim || `Say what ${c?.name ?? "your hero"} does…`}
+          </motion.div>
+        )}
+        {page && (
+          <motion.div
+            key={page}
+            className="ctl-page"
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ duration: 0.18 }}
+          >
+            <div className="ctl-dock-head">
+              <button className="ctl-back" onClick={() => setPage(null)}>
+                <Icon name="back" size={18} /> Back to play
+              </button>
+              <span className="ctl-dock-title display">
+                {page === "hero" ? (c?.name ?? "Your hero") : "The story so far"}
+              </span>
+            </div>
+            <div className="ctl-page-scroll">
+              {page === "hero" ? (
+                <>
+                  {sheet && <SheetTab sheet={sheet} say={say} busy={busy || fighting} />}
+                  {h && (
+                    <KitTab
+                      hero={h}
+                      sheet={sheet}
+                      c={c}
+                      use={takeItem}
+                      busy={busy || (fighting && !myTurn)}
+                    />
+                  )}
+                </>
+              ) : (
+                <div className="ctl-story">
+                  {events.slice(-80).map((e) => (
+                    <StoryLine key={e.id} e={e} fresh={false} nameOf={nameOf} />
+                  ))}
+                  <StoryEnd n={events.length} />
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+        {typing && (
+          <motion.div
+            className="ctl-type"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setTyping(false)}
+          >
+            {/* At the top of the screen, where the keyboard can't cover it */}
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={(e) => {
+                e.preventDefault();
+                say(text);
+                setText("");
+                setTyping(false);
+              }}
+            >
+              <div className="ctl-sub">
+                {fighting
+                  ? "Try anything: “I swing from the beam” or “I attack Goblin 2”."
+                  : "Say what you do, talk to someone, or ask the DM a question."}
+              </div>
+              <input
+                autoFocus
+                className="ctl-input hand-input"
+                placeholder={`What does ${c?.name ?? "your hero"} do?`}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                aria-label="Your action"
+                enterKeyHint="send"
+              />
+              <div className="ctl-pair">
+                <button type="button" className="ctl-back" onClick={() => setTyping(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="ctl-go" disabled={!text.trim() || thinking}>
+                  <Icon name="send" size={20} /> Send
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        )}
         {menu && (
           <motion.div
             className="ctl-sheet-backdrop"
@@ -490,6 +1117,7 @@ export function Controller({
                   Open {h.name}'s full sheet
                 </a>
               )}
+              <SpeedPicker />
               <ReminderToggle meta={meta} />
               <a className="btn ghost" href={href({ name: "tables" })}>
                 Leave the table
@@ -501,6 +1129,34 @@ export function Controller({
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
+
+/** Who acts when, as a row of faces. */
+function Order({ s, heroes }: { s: CampaignState; heroes: Character[] }) {
+  if (!s.combat) return null;
+  const { order, turn } = s.combat;
+  return (
+    <div className="ctl-order" aria-label="Turn order">
+      {order.map((o, i) => {
+        const w = s.party[o.id] ?? s.monsters[o.id];
+        if (!w) return null;
+        const model =
+          w.kind === "pc"
+            ? heroModel(heroes.find((x) => x.id === o.id)?.classId ?? "")
+            : foeModel(w.monsterId ?? w.name.toLowerCase()).model;
+        return (
+          <img
+            key={o.id}
+            src={portrait(model)}
+            alt={w.name}
+            className={`${w.kind === "pc" ? "hero" : "foe"}${i === turn ? " now" : ""}${w.hp.current <= 0 ? " down" : ""}`}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -556,9 +1212,6 @@ function SheetTab({
         <div className="ctl-spell small-caps">
           Spell save DC {sheet.spellcasting.saveDc} · spell attack{" "}
           {sign(sheet.spellcasting.attackBonus)}
-          <button className="ctl-pill" disabled={busy} onClick={() => say("I cast a spell.")}>
-            Cast a spell
-          </button>
         </div>
       )}
       <div className="ctl-skills">
@@ -582,16 +1235,16 @@ function KitTab({
   hero,
   sheet,
   c,
-  say,
+  use,
   busy,
 }: {
   hero: Character;
   sheet: CharacterSheet | null;
   c: CampaignState["party"][string] | undefined;
-  say: (t: string) => void;
+  use: (item: string) => void;
   busy: boolean;
 }) {
-  const items = [...hero.equipment.map((e) => ({ item: e.item, qty: e.qty })), ...(c?.items ?? [])];
+  const items = sheet ? itemsLeft(sheet, c) : [];
   return (
     <div className="ctl-kit">
       {sheet && sheet.attacks.length > 0 && (
@@ -613,7 +1266,7 @@ function KitTab({
             key={`${it.item}-${i}`}
             className="ctl-item"
             disabled={busy}
-            onClick={() => say(`I use my ${cap(it.item).toLowerCase()}.`)}
+            onClick={() => use(it.item)}
           >
             <span>{cap(it.item)}</span>
             {it.qty > 1 && <span className="ctl-sub">×{it.qty}</span>}

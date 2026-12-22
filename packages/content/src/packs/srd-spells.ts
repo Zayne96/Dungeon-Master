@@ -536,7 +536,7 @@ export const spells: SpellIn[] = [
     "V",
     "Concentration, up to 1 minute",
     "Creatures in a 20 ft cube that fail a DEX save are outlined in light; attacks against them have advantage.",
-    { kind: "save", save: "dex", onSave: "none" },
+    { kind: "save", area: 10, save: "dex", onSave: "none" },
     { concentration: true },
   ),
   S(
@@ -635,6 +635,7 @@ export const spells: SpellIn[] = [
     "A ringing burst in a 10 ft sphere. CON save for half; constructs of stone and metal have disadvantage.",
     {
       kind: "save",
+      area: 10,
       dice: "3d8",
       damageType: "thunder",
       save: "con",
@@ -720,7 +721,7 @@ export const spells: SpellIn[] = [
     "V, S, M",
     "Concentration, up to 1 hour",
     "Sticky webs fill a 20 ft cube. Creatures make a DEX save or are restrained.",
-    { kind: "save", save: "dex", onSave: "none", conditions: ["restrained"] },
+    { kind: "save", area: 10, save: "dex", onSave: "none", conditions: ["restrained"] },
     { concentration: true },
   ),
 
@@ -736,7 +737,15 @@ export const spells: SpellIn[] = [
     "V, S, M",
     "Instantaneous",
     "A bead of flame blossoms into a 20 ft sphere of fire. DEX save for half.",
-    { kind: "save", dice: "8d6", damageType: "fire", save: "dex", onSave: "half", perSlot: "1d6" },
+    {
+      kind: "save",
+      area: 20,
+      dice: "8d6",
+      damageType: "fire",
+      save: "dex",
+      onSave: "half",
+      perSlot: "1d6",
+    },
   ),
   S(
     "lightning-bolt",
@@ -816,7 +825,13 @@ export const spells: SpellIn[] = [
     "S, M",
     "Concentration, up to 1 minute",
     "Twisting colours in a 30 ft cube. Creatures that fail a WIS save are charmed and incapacitated.",
-    { kind: "save", save: "wis", onSave: "none", conditions: ["charmed", "incapacitated"] },
+    {
+      kind: "save",
+      area: 15,
+      save: "wis",
+      onSave: "none",
+      conditions: ["charmed", "incapacitated"],
+    },
     { concentration: true },
   ),
   S(

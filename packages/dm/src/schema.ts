@@ -34,6 +34,8 @@ const spawnMonsters = z.object({
   type: z.literal("spawn_monsters"),
   monsterId: z.string(),
   count: z.number().int().min(1).max(12),
+  /** 0.2 to 1: weaker than the stat block, so a small or low-level party stands a chance. */
+  might: z.number().min(0.2).max(1).optional(),
 });
 
 const monsterAttack = z.object({
@@ -131,12 +133,38 @@ const scene = z.object({
   map: MAP_KIND,
   layout: MAP_LAYOUT.optional(),
   ambience: z.enum(["tavern", "dungeon", "forest", "storm", "town", "battle", "silence"]),
+  /**
+   * Who and what is here and the ways on, shown to the players as things to
+   * tap. Left out for a scene from the adventure book, which brings its own.
+   */
+  points: z
+    .array(
+      z.object({ kind: z.enum(["person", "thing", "way"]), label: z.string(), sub: z.string() }),
+    )
+    .optional(),
 });
 
 const journal = z.object({ type: z.literal("journal"), text: z.string() });
 
 /** Move the story on to another chapter of the adventure book (0-based). */
 const chapter = z.object({ type: z.literal("chapter"), chapter: z.number().int() });
+
+/** The party rests: a short rest patches wounds, a long one restores everything. */
+const rest = z.object({ type: z.literal("rest"), kind: z.enum(["short", "long"]) });
+
+/** One of the scene's points has been dealt with. */
+const visited = z.object({ type: z.literal("visited"), pointId: z.string() });
+
+/** The hero's next attack in this fight has advantage. */
+const grantAdvantage = z.object({ type: z.literal("grant_advantage"), characterId: z.string() });
+
+/** An improvised deed uses up the hero's action or bonus action this turn. */
+const spend = z.object({
+  type: z.literal("spend"),
+  characterId: z.string(),
+  cost: z.enum(["action", "bonus"]),
+  reason: z.string(),
+});
 
 export const dmActionSchema = z.discriminatedUnion("type", [
   requestCheck,
@@ -155,6 +183,10 @@ export const dmActionSchema = z.discriminatedUnion("type", [
   scene,
   journal,
   chapter,
+  rest,
+  visited,
+  grantAdvantage,
+  spend,
 ]);
 
 export const dmTurnSchema = z.object({

@@ -6,7 +6,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { renderDmInput, type DmInput } from "./context.js";
+import { renderBook, renderDmInput, type DmInput } from "./context.js";
 import { DM_SYSTEM_PROMPT } from "./prompt.js";
 import type { DmProvider } from "./provider.js";
 import { dmTurnSchema, type DmTurn } from "./schema.js";
@@ -16,6 +16,11 @@ export interface ClaudeDmOptions {
   model?: string;
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
   client?: Anthropic;
+  /**
+   * Call from a browser with the key its owner typed in on that device. It is
+   * sent to Anthropic and nowhere else; never put a shared key in a web page.
+   */
+  browserKey?: string;
 }
 
 export class DmRefusedError extends Error {}
@@ -27,7 +32,15 @@ export class ClaudeDm implements DmProvider {
   private effort: NonNullable<ClaudeDmOptions["effort"]>;
 
   constructor(opts: ClaudeDmOptions = {}) {
-    this.client = opts.client ?? new Anthropic();
+    this.client =
+      opts.client ??
+      (opts.browserKey
+        ? new Anthropic({
+            apiKey: opts.browserKey,
+            dangerouslyAllowBrowser: true,
+            timeout: 90_000,
+          })
+        : new Anthropic());
     this.model = opts.model ?? "claude-opus-5-5";
     this.effort = opts.effort ?? "medium";
     this.name = `claude:${this.model}`;
@@ -40,9 +53,20 @@ export class ClaudeDm implements DmProvider {
         max_tokens: 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-        // The brief never changes, so it is cached across turns and campaigns.
-        system: [{ type: "text", text: DM_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: renderDmInput(input) }],
+        // The brief never changes, and the book only from chapter to chapter: both are cached.
+        system: [
+          { type: "text", text: DM_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+          ...(input.book
+            ? [
+                {
+                  type: "text" as const,
+                  text: renderBook(input.book, input.state.chapter ?? 0),
+                  cache_control: { type: "ephemeral" as const },
+                },
+              ]
+            : []),
+        ],
+        messages: [{ role: "user", content: renderDmInput(input, { book: false }) }],
         output_config: { effort: this.effort, format: betaZodOutputFormat(dmTurnSchema) },
       },
       signal ? { signal } : undefined,

@@ -1,15 +1,17 @@
+import { SpeedPicker } from "../components/SpeedPicker";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { KOKORO_VOICES, kokoroStatus, loadKokoro } from "../state/kokoro";
 import { parsePack, type PackIssue } from "@dnd/content";
 import { Frame, Divider } from "../components/Frame";
-import { packStore, settingsStore, useRuleset } from "../state/stores";
-import { browserNarrator, useVoices } from "../state/voice";
+import { packStore, claudeKeyStore, settingsStore, useRuleset } from "../state/stores";
+import { browserNarrator, speakingOptions, useVoices } from "../state/voice";
 import { useGameServer } from "../state/tables";
 import { isBookFile, readBookFile } from "../state/book-file";
 
 export function Library() {
   const packs = packStore.use();
   const settings = settingsStore.use();
+  const claude = claudeKeyStore.use();
   const voices = useVoices();
   const server = useGameServer();
   const kokoro = useSyncExternalStore(kokoroStatus.subscribe, kokoroStatus.get, kokoroStatus.get);
@@ -197,6 +199,15 @@ export function Library() {
           />
           Reduce motion (no page turns, ink bleeds or tumbling dice)
         </label>
+        <SpeedPicker />
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.boardSounds}
+            onChange={(e) => settingsStore.set({ ...settings, boardSounds: e.target.checked })}
+          />{" "}
+          Sounds of the pieces on the board
+        </label>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: "0.6rem" }}>
           <input
             type="checkbox"
@@ -217,6 +228,35 @@ export function Library() {
           />
           <span>{Math.round(settings.textScale * 100)}%</span>
         </label>
+      </Frame>
+
+      <Frame>
+        <h2 className="display" style={{ color: "var(--ink)" }}>
+          The Dungeon Master
+        </h2>
+        <p style={{ margin: 0 }}>
+          Without a key, a scripted DM runs the adventure: it knows the rules and the book, and
+          offers things to do, but it can&apos;t improvise. With your own Claude API key, tables on
+          this computer are run by Claude, who answers whatever you try. Anthropic bills you for
+          each reply.
+        </p>
+        <div className="field">
+          <label htmlFor="claude-key">Claude API key</label>
+          <input
+            id="claude-key"
+            className="ink-input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="sk-ant-…"
+            value={claude.key}
+            onChange={(e) => claudeKeyStore.set({ key: e.target.value.trim() })}
+          />
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+          {claude.key ? "Claude runs the next table you open. " : ""}The key is kept in this browser
+          only. Use one with a spending limit, and don&apos;t enter it on a shared computer.
+        </p>
       </Frame>
 
       <Frame>
@@ -289,23 +329,23 @@ export function Library() {
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input
             type="checkbox"
-            checked={settings.deviceKokoro}
+            checked={settings.naturalVoice}
             onChange={(e) => {
-              settingsStore.set({ ...settings, deviceKokoro: e.target.checked });
+              settingsStore.set({ ...settings, naturalVoice: e.target.checked });
               if (e.target.checked) void loadKokoro().catch(() => {});
             }}
           />
-          Run the storyteller voice on this device when there is no server (downloads about 90 MB
-          once)
+          Run the storyteller voice on this computer when there is no server (downloads once, 90 to
+          330 MB)
         </label>
-        {settings.deviceKokoro && (
+        {settings.naturalVoice && (
           <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
             {kokoro.state === "loading"
               ? `Preparing the voice… ${kokoro.progress}%`
               : kokoro.state === "ready"
                 ? "The storyteller voice is ready on this device."
                 : kokoro.state === "failed"
-                  ? `The voice could not load here (${kokoro.error}). Your device's own voices will be used.`
+                  ? `The voice could not load here (${kokoro.error}). The words stay on screen.`
                   : "The voice loads the first time it is needed."}
           </p>
         )}
@@ -313,20 +353,32 @@ export function Library() {
           className="btn small ghost on-parchment"
           style={{ marginTop: 6, justifySelf: "start" }}
           onClick={() =>
-            browserNarrator.speak("The torch gutters. Somewhere below, the water begins to sing.", {
-              mood: "eerie",
-              voice: settings.voice,
-              storyVoice: settings.storyVoice,
-              deviceKokoro: settings.deviceKokoro,
-              server: settings.serverVoice && server.tts ? (server.url ?? undefined) : undefined,
-            })
+            void (settings.naturalVoice && !server.tts ? loadKokoro() : Promise.resolve())
+              .catch(() => {})
+              .then(() =>
+                browserNarrator.speak(
+                  "The torch gutters. Somewhere below, the water begins to sing.",
+                  {
+                    ...speakingOptions(server.tts ? (server.url ?? undefined) : undefined),
+                    mood: "eerie",
+                  },
+                ),
+              )
           }
         >
           Hear a sample
         </button>
-        {voices.length > 0 && (
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.builtInVoice}
+            onChange={(e) => settingsStore.set({ ...settings, builtInVoice: e.target.checked })}
+          />
+          Use this device&apos;s own voice when the storyteller can&apos;t speak (it sounds robotic)
+        </label>
+        {settings.builtInVoice && voices.length > 0 && (
           <div className="field" style={{ marginTop: "0.6rem" }}>
-            <label htmlFor="voice">Backup voice (this device&apos;s own)</label>
+            <label htmlFor="voice">This device&apos;s own voice</label>
             <select
               id="voice"
               className="ink-select"

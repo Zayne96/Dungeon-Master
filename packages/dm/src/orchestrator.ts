@@ -22,6 +22,15 @@ import {
   type Ruleset,
 } from "@dnd/rules-engine";
 import { applyDmTurn, type AppliedTurn, type NewEvent } from "./apply.js";
+import {
+  autoStep,
+  parseHeroAction,
+  replayFaces,
+  resolveHeroAction,
+  resolveMove,
+  NotAllowed,
+  type HeroAction,
+} from "./combat.js";
 import { buildDmInput, eventsSinceDm, liveEvents, type BookBrief } from "./context.js";
 import type { DmProvider } from "./provider.js";
 
@@ -48,14 +57,26 @@ export function stamp(e: NewEvent, now = new Date()): GameEvent {
   return { ...e, id: makeEventId(), at: now.toISOString() } as GameEvent;
 }
 
-/** Is it the DM's move? After a player speaks, once every requested roll is in, or on a monster's turn. */
+/**
+ * Is it the DM's move? After a player speaks, once every requested roll is in,
+ * and when a fight has just been decided. The blows themselves never wait on
+ * the DM: `autoStep` settles those by the rules.
+ */
 export function dmShouldAct(state: CampaignState, events: GameEvent[]): boolean {
   if (!state.scene) return true;
   if (Object.keys(state.pendingChecks).length) return false;
   const recent = eventsSinceDm(events);
-  if (recent.some((e) => e.type === "player.said" || (e.type === "roll" && e.answers))) return true;
-  const t = currentTurn(state);
-  return Boolean(state.combat && t?.kind === "monster");
+  if (
+    recent.some(
+      (e) =>
+        e.type === "player.said" ||
+        (e.type === "combat.ended" && e.actor === "system") ||
+        (e.type === "roll" && e.answers && !/^death/i.test(e.label)),
+    )
+  )
+    return true;
+  const party = Object.values(state.party);
+  return Boolean(state.combat && party.length && !party.some((p) => p.hp.current > 0));
 }
 
 /**
@@ -136,8 +157,12 @@ export interface TableOptions {
   /** Current sheets for the heroes at the table. */
   sheets: () => CharacterSheet[];
   rng?: Rng;
-  /** Max DM turns in a row without player input (monster turns chain). */
+  /** Max steps in a row without player input (foes' turns chain). */
   maxChain?: number;
+  /** Pause after each foe's turn, in ms, so people can follow the blows. */
+  beat?: number | (() => number);
+  /** Told when a DM that takes its time (a language model) starts and stops thinking. */
+  onThinking?: (thinking: boolean) => void;
   /** The adventure book this table plays, if any. */
   book?: () => BookBrief | undefined;
 }
@@ -147,7 +172,10 @@ type Listener = (events: GameEvent[], state: CampaignState) => void;
 export class GameTable {
   events: GameEvent[] = [];
   state: CampaignState;
+  /** Something is being played out: the DM is answering or foes are acting. */
   busy = false;
+  /** The Dungeon Master itself is being waited for. */
+  thinking = false;
   lastRejected: AppliedTurn["rejected"] = [];
   private listeners = new Set<Listener>();
   private rng: Rng;
@@ -180,34 +208,127 @@ export class GameTable {
     return stamped;
   }
 
-  /** Let the DM respond as many times as the rules call for (e.g. chained monster turns). */
+  private think(on: boolean) {
+    if (this.thinking === on || this.opts.provider.instant) return;
+    this.thinking = on;
+    this.opts.onThinking?.(on);
+  }
+
+  private get tactics() {
+    return { state: this.state, sheets: this.opts.sheets(), rules: this.opts.rules };
+  }
+  private get book() {
+    return this.opts.book?.() ?? this.opts.provider.fallbackBook;
+  }
+
+  /**
+   * Plays everything that needs no player: the DM's answers, then foes and
+   * fallen heroes in turn, until someone at the table is up.
+   */
   async runDm(signal?: AbortSignal): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
-      for (let i = 0; i < (this.opts.maxChain ?? 6); i++) {
-        if (!dmShouldAct(this.state, this.events)) break;
-        const input = buildDmInput(
-          this.state,
-          this.events,
-          this.opts.sheets(),
-          this.opts.rules,
-          this.opts.book?.(),
-        );
-        const turn = await this.opts.provider.takeTurn(input, signal);
-        const applied = applyDmTurn(turn, input, this.opts.rules, this.rng);
-        this.lastRejected = applied.rejected;
-        if (!applied.events.length) break;
-        await this.append(applied.events);
+      let asked = 0;
+      for (let i = 0; i < (this.opts.maxChain ?? 40); i++) {
+        if (dmShouldAct(this.state, this.events)) {
+          // A DM that keeps acting without a word must not run on for ever
+          if (++asked > 6) break;
+          this.think(true);
+          const input = buildDmInput(
+            this.state,
+            this.events,
+            this.opts.sheets(),
+            this.opts.rules,
+            this.book,
+          );
+          const turn = await this.opts.provider.takeTurn(input, signal);
+          const applied = applyDmTurn(turn, input, this.opts.rules, this.rng);
+          this.lastRejected = applied.rejected;
+          this.think(false);
+          if (!applied.events.length) break;
+          await this.append(applied.events);
+          continue;
+        }
+        const step = autoStep(this.tactics, this.sinceTurn(), this.rng);
+        if (!step?.length) break;
+        await this.append(step);
+        // Only between foes: a player who is up never waits.
+        const { beat } = this.opts;
+        if (beat && currentTurn(this.state)?.kind === "monster")
+          await new Promise((r) => setTimeout(r, typeof beat === "function" ? beat() : beat));
       }
     } finally {
+      this.think(false);
       this.busy = false;
     }
   }
 
-  async say(characterId: string, text: string, via: "voice" | "text" = "text") {
-    await this.append([{ type: "player.said", actor: characterId, characterId, text, via }]);
-    await this.runDm();
+  /** What has happened in the current turn of the fight. */
+  private sinceTurn(): GameEvent[] {
+    const live = liveEvents(this.events);
+    let i = live.length - 1;
+    while (i >= 0 && live[i]!.type !== "turn.advanced" && live[i]!.type !== "combat.started") i--;
+    return live.slice(i + 1);
+  }
+
+  /**
+   * A hero speaks or does something in words. With `settle` off, the caller
+   * runs the DM itself afterwards (hosts answer the phone first).
+   */
+  async say(
+    characterId: string,
+    text: string,
+    via: "voice" | "text" = "text",
+    pointId?: string,
+    settle = true,
+  ): Promise<void> {
+    // "I attack the goblin" is the same as pressing the button.
+    const mine = this.state.combat && !Object.keys(this.state.pendingChecks).length && !this.busy;
+    const action = mine ? parseHeroAction(text, this.tactics, characterId) : null;
+    if (action)
+      try {
+        await this.act(characterId, action, [], settle);
+        return;
+      } catch (e) {
+        if (!(e instanceof NotAllowed)) throw e;
+        await this.append([
+          { type: "narration", actor: "dm", speaker: "Narrator", text: e.message, aside: true },
+        ]);
+        return;
+      }
+    await this.append([
+      {
+        type: "player.said",
+        actor: characterId,
+        characterId,
+        text,
+        via,
+        ...(pointId ? { pointId } : {}),
+      },
+    ]);
+    if (settle) await this.runDm();
+  }
+
+  /** A hero's action, settled at once with the dice they threw. Throws `NotAllowed`. */
+  async act(
+    characterId: string,
+    action: HeroAction,
+    faces: number[] = [],
+    settle = true,
+  ): Promise<void> {
+    if (this.busy) throw new NotAllowed("Wait for the others to finish.");
+    await this.append(
+      resolveHeroAction(this.tactics, characterId, action, replayFaces(faces, this.rng), this.rng),
+    );
+    if (settle) await this.runDm();
+  }
+
+  /** A hero walks somewhere on the board. Throws `NotAllowed`. */
+  async move(characterId: string, x: number, y: number, settle = true): Promise<void> {
+    if (this.busy && this.state.combat) throw new NotAllowed("Wait for the others to finish.");
+    await this.append(resolveMove(this.tactics, characterId, { x, y }, this.rng));
+    if (settle) await this.runDm();
   }
 
   async rollPending(requestId: string, sheet: CharacterSheet, rng: Rng | FaceSource = this.rng) {

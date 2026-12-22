@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateMap, isPassable, tileAt } from "@dnd/mapgen";
-import { foeModel, heroModel, reachable } from "./logic";
+import { folkModel, foeModel, heroModel, reachable, spellColor } from "./logic";
+import { readBlow } from "./stage";
 
 describe("3D board helpers", () => {
   it("casts each class as a miniature", () => {
@@ -25,5 +26,30 @@ describe("3D board helpers", () => {
     }
     expect(cells.some((c) => c.x === from.x && c.y === from.y)).toBe(false);
     expect(reachable(m, from, 0, () => false)).toEqual([]);
+  });
+
+  it("casts townsfolk the same way every time, soldiers as knights", () => {
+    expect(folkModel("Captain Bjorn").model).toBe("Knight");
+    expect(folkModel("Agnes")).toEqual(folkModel("Agnes"));
+  });
+
+  it("colours spells, not steel", () => {
+    expect(spellColor("Fire Bolt")).toBeDefined();
+    expect(spellColor("Longsword")).toBeUndefined();
+    expect(spellColor(undefined)).toBeUndefined();
+  });
+
+  it("reads who struck whom from the story", () => {
+    const who = [
+      { id: "h", name: "Ilyra" },
+      { id: "f", name: "Skeleton 1" },
+    ];
+    expect(
+      readBlow(
+        { kind: "roll", speaker: "Ilyra", text: "Attack: Quarterstaff vs Skeleton 1: 17" },
+        who,
+      ),
+    ).toEqual({ from: "h", to: "f", spell: "Quarterstaff" });
+    expect(readBlow({ kind: "narration", speaker: "DM", text: "Rain falls." }, who)).toBeNull();
   });
 });

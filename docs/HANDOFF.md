@@ -1,5 +1,18 @@
 # Handoff
 
+## 2026-12-22: Diorama, themes and piece motion (Claude)
+
+- See DECISIONS. New: `apps/web/src/components/board3d/{Diorama.tsx,theme,fx,piece,sounds,stage}`, `Moments.tsx`, `SpeedPicker.tsx`, `gameSpeed` in `state/stores.ts`.
+- Checked in headless Chromium with software rendering, so frame rate on a real phone is untested. If it is slow, lower the pixel ratio, shadows and torch lights of the `"above"` view first.
+- Next: more foe models, doors and props per theme, a camera move on arrival.
+
+## 2026-12-22: Playability overhaul (Claude)
+
+- See DECISIONS for the audit. New: `packages/dm/src/{board,combat,explore}.ts`, `TopBoard.tsx`, a rewritten `Controller.tsx`, `kokoro.worker.ts`, `act` on `GameTable`, the server and the peer host.
+- Checked in headless Chromium with a local PeerJS broker: the mill played to its end from a phone with the TV open, a book adventure into its first fight on a small phone, and two phones at one table.
+- Not checked: the real Kokoro model (the sandbox can't reach its CDN; the wiring was tested with a stand-in library) and Claude in the browser with a real key.
+- Next: Claude refining imported books, level-up, sounds for hits and misses, more foe models.
+
 ## 2026-12-21: Scanned books and playable structure (Claude)
 
 - Lux's campaign PDF was a phone scan with a garbled text layer. The Library now re-reads scans on the device (Tesseract.js, column by column, read-aloud boxes detected) and `structureBook` builds chapters, scenes, keyed areas, NPCs, encounters and read-aloud text. See DECISIONS.

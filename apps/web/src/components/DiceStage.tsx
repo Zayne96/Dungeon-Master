@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { registerDiceStage, type ThrownDie } from "../state/dice-theatre";
-import { settingsStore } from "../state/stores";
+import { pace, settingsStore } from "../state/stores";
 import { useMotionOk } from "./Ink";
 
 function webglOk(): boolean {
@@ -21,11 +21,11 @@ function webglOk(): boolean {
 export function DiceStage() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [rolling, setRolling] = useState(false);
-  const { dice3d } = settingsStore.use();
+  const { dice3d, gameSpeed } = settingsStore.use();
   const motionOk = useMotionOk();
 
   useEffect(() => {
-    if (!dice3d || !motionOk || !webglOk()) {
+    if (!dice3d || gameSpeed === "instant" || !motionOk || !webglOk()) {
       registerDiceStage(null);
       return;
     }
@@ -37,7 +37,7 @@ export function DiceStage() {
         if (!stage && canvas.current)
           stage = (await import("./dice3d")).createDiceStage(canvas.current);
         await stage?.throwDice(dice);
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 250 / pace()));
       } finally {
         setRolling(false);
       }
@@ -46,7 +46,7 @@ export function DiceStage() {
       registerDiceStage(null);
       stage?.dispose();
     };
-  }, [dice3d, motionOk]);
+  }, [dice3d, motionOk, gameSpeed]);
 
   return (
     <AnimatePresence>

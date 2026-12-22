@@ -101,11 +101,12 @@ export function bestiaryBrief(rules: Ruleset): DmInput["bestiary"] {
   }));
 }
 
-/** Events after the last DM narration: what the DM must respond to. */
+/** Events after the DM last spoke (blow-by-blow asides don't count): what it must respond to. */
 export function eventsSinceDm(events: GameEvent[]): GameEvent[] {
   const live = liveEvents(events);
   let i = live.length - 1;
-  while (i >= 0 && !(live[i]!.type === "narration" && live[i]!.actor === "dm")) i--;
+  const spoke = (e: GameEvent) => e.type === "narration" && e.actor === "dm" && !e.aside;
+  while (i >= 0 && !spoke(live[i]!)) i--;
   return live.slice(i + 1);
 }
 
@@ -206,19 +207,23 @@ function describeEvent(e: GameEvent, state: CampaignState): string | null {
 }
 
 /** Renders the input as the user message the model reads. Plain text, stable order. */
-export function renderDmInput(input: DmInput): string {
+export function renderDmInput(input: DmInput, opts: { book?: boolean } = {}): string {
   const s = input.state;
   const turn = currentTurn(s);
   const lines: string[] = [];
   lines.push(`# Campaign: ${s.name || "Untitled"}`);
   if (s.premise) lines.push(`Premise: ${s.premise}`);
   if (s.tone) lines.push(`Tone: ${s.tone}`);
-  if (input.book) lines.push(renderBook(input.book, s.chapter ?? 0));
+  if (input.book && opts.book !== false) lines.push(renderBook(input.book, s.chapter ?? 0));
   lines.push(
     s.scene
       ? `\n## Scene: ${s.scene.title}\n${s.scene.description}`
       : "\n## Scene: (none yet: open the adventure)",
   );
+  if (s.scene?.points?.length)
+    lines.push(
+      `Players can tap: ${s.scene.points.map((p) => `${p.label} (${p.kind}${s.scene!.visited?.includes(p.id) ? ", dealt with" : ""})`).join(", ")}`,
+    );
   lines.push("\n## Heroes");
   for (const h of input.heroes) {
     const live = s.party[h.id];
@@ -249,7 +254,7 @@ export function renderDmInput(input: DmInput): string {
   }
   if (s.combat) {
     lines.push(
-      `\n## Combat: round ${s.combat.round}. Order: ${s.combat.order.map((o) => `${o.id} (${o.initiative})`).join(", ")}. Current turn: ${turn ? `${turn.id} (${turn.kind})` : "?"}`,
+      `\n## Combat: round ${s.combat.round}. Order: ${s.combat.order.map((o) => `${o.id} (${o.initiative})`).join(", ")}. Current turn: ${turn ? `${turn.id} (${turn.kind})` : "?"}. Spent this turn: ${[s.combat.budget?.action && "action", s.combat.budget?.bonus && "bonus action"].filter(Boolean).join(", ") || "nothing"}`,
     );
   }
   const pending = Object.entries(s.pendingChecks);

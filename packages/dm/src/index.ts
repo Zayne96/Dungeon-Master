@@ -6,3 +6,6 @@ export * from "./provider.js";
 export * from "./mock.js";
 export * from "./orchestrator.js";
 export * from "./waiting.js";
+export * from "./board.js";
+export * from "./combat.js";
+export * from "./explore.js";

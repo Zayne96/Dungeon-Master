@@ -134,6 +134,7 @@ export const itemSchema = z.discriminatedUnion("type", [
 ]);
 
 const spellEffect = z.object({
+  area: z.number().int().positive().optional(),
   kind: z.enum(["attack", "save", "heal", "auto", "utility"]),
   dice: z.string().optional(),
   damageType: damageType.optional(),

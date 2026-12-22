@@ -74,3 +74,35 @@ export function reachable(m: GameMap, from: Pt, steps: number, blocked: (p: Pt) 
   }
   return out;
 }
+
+/** A piece for someone in the story. The same name is always the same figure. */
+export function folkModel(name: string): { model: string; tint?: number } {
+  const TINTS = [0xffffff, 0xe8d8c0, 0xd8c8b8, 0xf0e0d0, 0xc8d0d8];
+  let h = 7;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const tint = TINTS[h % TINTS.length]!;
+  const model = /captain|guard|knight|sergeant|soldier|sheriff|ser\b|sir\b/i.test(name)
+    ? "Knight"
+    : /elder|mage|wizard|witch|priest|abbot|sage|sister|brother|daughter|lady/i.test(name)
+      ? "Mage"
+      : /hunter|scout|stranger|hooded|thief/i.test(name)
+        ? "Rogue_Hooded"
+        : ["Rogue", "Barbarian", "Mage"][h % 3]!;
+  return { model, tint };
+}
+
+/** The colour a spell burns with, or undefined for plain steel. */
+export function spellColor(name: string | undefined): number | undefined {
+  if (!name) return undefined;
+  const n = name.toLowerCase();
+  if (/crossbow|\bbow\b|dart|sword|axe|staff|dagger|mace|spear|hammer|club|sling/.test(n))
+    return undefined;
+  if (/fire|flame|burn|scorch|hellish/.test(n)) return 0xff7a2a;
+  if (/frost|ice|cold|snow/.test(n)) return 0x8fe0ff;
+  if (/shock|lightning|thunder|witch bolt|call/.test(n)) return 0x9ab4ff;
+  if (/poison|acid|vicious/.test(n)) return 0x9dff5a;
+  if (/chill|necro|inflict|grave/.test(n)) return 0xb06aff;
+  if (/sacred|guiding|radiant|holy|moon|bless/.test(n)) return 0xffe890;
+  if (/missile|eldritch|charm|sleep|orb|word|hold|web|blindness/.test(n)) return 0xd08aff;
+  return undefined;
+}

@@ -31,7 +31,7 @@ import { isSubscribed, pushSupport, subscribeToTurns, unsubscribeFromTurns } fro
 import { QrCode } from "../components/QrCode";
 import { Captions } from "../components/Captions";
 import { useAmbience } from "../state/ambience";
-import { browserNarrator, useSpeechInput } from "../state/voice";
+import { browserNarrator, narrateEvents, useStoryteller, useSpeechInput } from "../state/voice";
 import { defaultToken, initialsOf } from "./creator-logic";
 import { Controller } from "./Controller";
 
@@ -332,28 +332,11 @@ export function Table({ id }: { id: string }) {
       meta?.mode === "remote" &&
       (meta.controller ?? window.matchMedia("(max-width: 700px)").matches);
     if (!settings.narrate || asController) return;
-    for (const e of fresh)
-      if (e.type === "narration")
-        browserNarrator.speak(e.text, {
-          ...(e.mood ? { mood: e.mood } : {}),
-          voice: settings.voice,
-          server: settings.serverVoice && meta?.server !== PEER ? meta?.server : undefined,
-          storyVoice: settings.storyVoice,
-          deviceKokoro: settings.deviceKokoro,
-        });
-  }, [
-    events,
-    settings.narrate,
-    settings.voice,
-    settings.serverVoice,
-    settings.storyVoice,
-    settings.deviceKokoro,
-    meta?.server,
-    meta?.mode,
-    meta?.controller,
-  ]);
+    narrateEvents(fresh, meta?.server !== PEER ? meta?.server : undefined);
+  }, [events, settings.narrate, meta?.server, meta?.mode, meta?.controller]);
   useEffect(() => () => browserNarrator.stop(), []);
 
+  useStoryteller(Boolean(meta) && meta?.mode !== "remote");
   useAmbience(
     s.scene?.ambience,
     settings.ambience && meta?.mode !== "remote",
@@ -434,8 +417,7 @@ export function Table({ id }: { id: string }) {
   const foes = Object.values(s.monsters);
   const quests = Object.entries(s.quests);
   // Phones default to the controller; a big screen to the full table.
-  const controller =
-    meta.mode === "remote" && (meta.controller ?? window.matchMedia("(max-width: 700px)").matches);
+  const controller = meta.controller ?? window.matchMedia("(max-width: 700px)").matches;
   const mine = party.filter((c) => meta.heroIds.includes(c.id));
   const latest = [...events]
     .reverse()
@@ -449,12 +431,12 @@ export function Table({ id }: { id: string }) {
         state={s}
         thinking={snap.thinking}
         connected={snap.connected}
+        error={snap.error}
         events={events}
         heroes={heroes}
         ruleset={ruleset}
         map={map}
         nameOf={nameOf}
-        stepsFor={stepsFor}
         waiting={waiting}
         suggestions={suggestions}
       />
@@ -615,7 +597,7 @@ export function Table({ id }: { id: string }) {
             heroes={heroes}
             movable={meta.heroIds}
             stepsFor={stepsFor}
-            onMove={(hid, to, revealed) => void client.move(hid, to.x, to.y, revealed)}
+            onMove={(hid, to) => void client.move(hid, to.x, to.y)}
           />
         )}
         <Frame

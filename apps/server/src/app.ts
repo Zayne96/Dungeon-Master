@@ -11,7 +11,15 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import { deriveSheet, fixedFaces, type Character, type GameEvent } from "@dnd/rules-engine";
 import { defaultRuleset, parsePack, type CampaignBook, type ContentPack } from "@dnd/content";
-import { GameTable, rollForRequest, waitingOn, type DmProvider } from "@dnd/dm";
+import {
+  GameTable,
+  NotAllowed,
+  heroActionSchema,
+  rollForRequest,
+  waitingOn,
+  type DmProvider,
+  type HeroAction,
+} from "@dnd/dm";
 import { CampaignFiles, type CampaignMeta } from "./store.js";
 import { subscriptionSchema, type PushSender } from "./push.js";
 import type { TtsProvider } from "./tts.js";
@@ -67,6 +75,12 @@ const bodies = {
     characterId: z.string(),
     text: z.string().min(1).max(2000),
     via: z.enum(["voice", "text"]).default("text"),
+    pointId: z.string().max(200).optional(),
+  }),
+  act: z.object({
+    characterId: z.string(),
+    action: heroActionSchema,
+    faces: z.array(z.number().int().min(1).max(100)).max(60).optional(),
   }),
   roll: z.object({
     requestId: z.string(),
@@ -87,10 +101,6 @@ const bodies = {
     id: z.string(),
     x: z.number().int().min(0).max(500),
     y: z.number().int().min(0).max(500),
-    revealed: z
-      .array(z.tuple([z.number().int(), z.number().int()]))
-      .max(5000)
-      .default([]),
   }),
 };
 
@@ -133,6 +143,8 @@ export function createGameServer(opts: ServerOptions) {
       store: files.events(id),
       sheets: () => entry.meta.heroes.map((h) => deriveSheet(h, rules)),
       book: () => book,
+      beat: 1700,
+      onThinking: (thinking) => broadcast(entry, { type: "dm", thinking }),
     });
     const entry: Live = { meta, table, sockets: new Set(), lastNudge: null, lastActor: null };
     await table.load();
@@ -148,7 +160,6 @@ export function createGameServer(opts: ServerOptions) {
 
   /** Runs the DM in the background; clients see the result over the socket. */
   function kickDm(entry: Live) {
-    broadcast(entry, { type: "dm", thinking: true });
     entry.table
       .runDm()
       .catch((err: unknown) => {
@@ -160,7 +171,7 @@ export function createGameServer(opts: ServerOptions) {
       .finally(() => {
         broadcast(entry, {
           type: "dm",
-          thinking: false,
+          thinking: entry.table.thinking,
           rejected: entry.table.lastRejected.map((r) => r.reason),
         });
         void nudge(entry).catch((err: unknown) =>
@@ -387,7 +398,7 @@ export function createGameServer(opts: ServerOptions) {
       return send(res, 200, {
         meta: entry.meta,
         events: entry.table.events,
-        busy: entry.table.busy,
+        busy: entry.table.thinking,
       });
     if (method !== "POST") return send(res, 405, { error: "Method not allowed" });
     const body = await readJson(req);
@@ -406,15 +417,7 @@ export function createGameServer(opts: ServerOptions) {
         const b = parse(bodies.say, body);
         if (!entry.table.state.party[b.characterId])
           throw new HttpError(400, "That hero is not at this table");
-        await entry.table.append([
-          {
-            type: "player.said",
-            actor: b.characterId,
-            characterId: b.characterId,
-            text: b.text,
-            via: b.via,
-          },
-        ]);
+        await entry.table.say(b.characterId, b.text, b.via, b.pointId, false);
         entry.lastActor = b.characterId;
         kickDm(entry);
         return send(res, 202, { ok: true });
@@ -443,15 +446,17 @@ export function createGameServer(opts: ServerOptions) {
         await entry.table.undo(b.eventId);
         return send(res, 200, { ok: true });
       }
+      case "act": {
+        const b = parse(bodies.act, body);
+        await entry.table.act(b.characterId, b.action as HeroAction, b.faces, false);
+        entry.lastActor = b.characterId;
+        kickDm(entry);
+        return send(res, 202, { ok: true });
+      }
       case "move": {
         const b = parse(bodies.move, body);
-        if (!entry.table.state.party[b.id]) throw new HttpError(400, "Only heroes move from here");
-        await entry.table.append([
-          { type: "token.moved", actor: b.id, tokenId: b.id, x: b.x, y: b.y },
-          ...(b.revealed.length
-            ? [{ type: "fog.revealed" as const, actor: b.id, cells: b.revealed }]
-            : []),
-        ]);
+        await entry.table.move(b.id, b.x, b.y, false);
+        kickDm(entry);
         return send(res, 200, { ok: true });
       }
       case "subscribe": {
@@ -517,7 +522,8 @@ export function createGameServer(opts: ServerOptions) {
     }
     if (url.pathname.startsWith("/api/")) {
       api(req, res, url.pathname.slice(5).split("/").filter(Boolean)).catch((err: unknown) => {
-        const status = err instanceof HttpError ? err.status : 500;
+        const status =
+          err instanceof HttpError ? err.status : err instanceof NotAllowed ? 409 : 500;
         send(res, status, { error: (err as Error).message });
       });
       return;
@@ -536,7 +542,7 @@ export function createGameServer(opts: ServerOptions) {
         type: "snapshot",
         meta: entry.meta,
         events: entry.table.events,
-        busy: entry.table.busy,
+        busy: entry.table.thinking,
       }),
     );
     ws.on("close", () => entry.sockets.delete(ws));

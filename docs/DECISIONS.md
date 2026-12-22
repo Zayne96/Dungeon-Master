@@ -140,3 +140,28 @@ Lux's book was a phone scan (Adobe Scan) whose hidden text layer is badly garble
 - **Scenes now have `readAloud`** (schema) apart from `description`, which is DM notes. The scripted DM narrates the read-aloud text, or the scene name, safe sentences and who is there; it never reads notes with rules, secrets or page references. Claude's context labels the two.
 - Text PDFs use the same structurer from PDF.js lines; Markdown/text books keep `bookFromHeadings`, with `> quotes` and second-person paragraphs as read-aloud.
 - The book and anything read from it stay on the device; tests use an original mini-adventure.
+
+### 2026-12-22: Interaction audit: one phone screen, fights run by the rules, a DM that helps
+
+Lux: moving on the phone hid the controls, the map was hard to follow, the DM did not help, the voice was robotic and slow. What we found and chose:
+
+- **The board and the controls are never on separate screens.** `Controller.tsx` always shows hero, whose turn, the DM's last words, a top-down board (`TopBoard.tsx`) and the buttons that make sense now. Walking in a fight is preview, then confirm. Hero and Story open over it with a "Back to play" button.
+- **Fights are settled in code for every DM** (`packages/dm/src/combat.ts`): attack, cast, item, dodge, dash, disengage, hide, help, class features and foes' turns. The DM only narrates story and judges inventive ideas. The phone works an action out first to know which dice to throw, and the host replays those same faces, so the host stays the referee.
+- **The scripted DM knows the adventure** (`explore.ts`, `mock.ts`): people, things and ways on are tappable points, "Ask the DM" gives a recap, a hint or a rule, and following the first suggestion always reaches the end of the book (tested on every bundled book).
+- **House rules** for pace: a healing potion on yourself is a bonus action; burst spells spare friends; a second failed search succeeds anyway; a bold idea costs the bonus action and gives advantage if it works; each person knows one thing worth telling.
+- **Encounters scale** to the party with `might` on `monster.spawned` (fewer or weaker foes), instead of killing two level 3 heroes with a book's fight for five.
+- **Voice**: the browser's robotic voices are off unless chosen in the Library. Kokoro runs in a worker on the computer at the TV and stays silent until it has loaded. It reads the opening of a passage only, and stops when a player acts. Phones never speak.
+- **Claude on the link** is optional: a key typed in the Library is kept on that computer and sent only to Anthropic, straight from the browser. Without it, or if a call fails, the scripted DM carries on.
+- **One host per table**: screens on the same computer share one client (`sharedClient` in `tables.ts`). Two used to claim the same room code, so the TV did not see the heroes who joined.
+
+### 2026-12-22: The phone board is a diorama, and pieces move like pieces
+
+Lux on the first top-down board: "boring", "chess", "a cheap miniclip game". It must look and feel like a real D&D table, themed to the place and to how the story is going, with pieces that hop and wobble and a speed setting.
+
+- **One 3D engine, two cameras.** The phone shows the TV's world from nearly overhead (`Diorama.tsx`, `BoardEngine` view `"above"`), full-bleed behind the controls. It runs at 30 fps with smaller shadows. `TopBoard.tsx` stays as the fallback without WebGL.
+- **Places have themes** (`theme.ts`): read from the scene's title, then its text, then (outside dungeons) the adventure's name, then the map kind. A theme sets light, ground, water, weather, growth and the accent of the controls. `gradeFor` bends the light with mood, fighting, wounds and story progress.
+- **Nothing reads as a chequerboard.** Ground is a noise material in world space, paths are soft blots, shorelines wander (a water mask in the shader), houses are whole buildings. Grid lines show only in a fight, and reachable squares are small lights.
+- **Pieces are playing pieces** (`piece.ts`): they hop square by square, land with a wobble, lunge, get knocked and topple. Pure and tested; the engine only draws them.
+- **Game speed** (Relaxed, Normal, Quick, Instant) is per screen, in the phone's menu, on the TV and in the Library. It scales pieces, dice, ink, title cards and, on the hosting computer, the pause between foes' turns (1.7 s at Normal).
+- **Board sounds** are synthesised (no files) and made only by a screen that has no TV beside it, or by the TV.
+- **The buttons wait for the DM's answer** (`owedTo` in `Controller.tsx`), so an eager second tap can't repeat an action. After 8 seconds they open again.
