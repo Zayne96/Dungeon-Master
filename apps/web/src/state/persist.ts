@@ -7,8 +7,10 @@ import { idbGet, idbSet } from "./idb";
  * Older saves in localStorage move across on first start.
  */
 const registry: { key: string; hydrate: () => Promise<void> }[] = [];
+let hydrated = false;
 
 export async function hydrateStores() {
+  hydrated = true;
   await Promise.all(registry.map((r) => r.hydrate()));
 }
 
@@ -42,6 +44,8 @@ export function createPersistedStore<T>(key: string, initial: T) {
     }
     listeners.forEach((l) => l());
   }
+  if (hydrated)
+    throw new Error(`${key} was created after the saves were read. Define it in stores.ts.`);
   registry.push({ key, hydrate });
 
   let saving = Promise.resolve();

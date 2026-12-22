@@ -28,7 +28,6 @@ import {
   type EventStore,
   type HeroAction,
 } from "@dnd/dm";
-import { createPersistedStore } from "./persist";
 import { PEER, PeerHost, PeerLink, askHost, newRoomCode } from "./p2p";
 import { idbDelete, idbGet, idbSet } from "./idb";
 import { playDice, recordingFaces } from "./dice-theatre";
@@ -40,26 +39,12 @@ import {
   saveCharacter,
   settingsStore,
   pace,
+  tableStore,
+  type TableMeta,
 } from "./stores";
 import { defaultRuleset } from "@dnd/content";
 
-export interface TableMeta {
-  id: string;
-  name: string;
-  createdAt: string;
-  mode: "local" | "host" | "remote";
-  heroIds: string[];
-  /** Remote tables: server origin (or PEER for a host device) and room code. */
-  server?: string;
-  remoteId?: string;
-  code?: string;
-  /** The adventure book being played, if any. */
-  bookId?: string;
-  /** Phone as a controller: just your hero, the latest line and your actions. */
-  controller?: boolean;
-}
-
-export const tableStore = createPersistedStore<TableMeta[]>("dd.tables.v1", []);
+export { tableStore, type TableMeta };
 
 export interface TableSnapshot {
   events: GameEvent[];
