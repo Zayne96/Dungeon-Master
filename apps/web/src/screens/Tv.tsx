@@ -10,6 +10,8 @@ import { generateMap } from "@dnd/mapgen";
 import { currentTurn, type GameEvent, type RollEvent } from "@dnd/rules-engine";
 import { liveEvents, waitingOn } from "@dnd/dm";
 import { Board3D as Board } from "../components/board3d/Board3D";
+import { useTheme } from "../components/board3d/stage";
+import { Moments } from "../components/Moments";
 import { InkReveal } from "../components/Ink";
 import { QrCode } from "../components/QrCode";
 import { RollFaces, describeRoll } from "../components/DiceTray";
@@ -17,7 +19,7 @@ import { Icon } from "../components/Icon";
 import { foeModel, heroModel } from "../components/board3d/assets";
 import { Handwriting } from "../components/Handwriting";
 import { kokoroStatus } from "../state/kokoro";
-import { settingsStore, useRuleset } from "../state/stores";
+import { pace, settingsStore, SPEEDS, useRuleset, type GameSpeed } from "../state/stores";
 import { href } from "../state/router";
 import {
   lookupCode,
@@ -142,7 +144,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
     if (!spotlight) return;
     // Heroes' rolls get their moment; foes' rolls only a glance
     const mine = Boolean(party0.current[spotlight.actor]);
-    const t = setTimeout(() => setSpotlight(null), mine ? 2600 : 1100);
+    const t = setTimeout(() => setSpotlight(null), (mine ? 2600 : 1100) / pace());
     return () => clearTimeout(t);
   }, [spotlight]);
 
@@ -154,6 +156,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
     () => (sceneMap ? generateMap(sceneMap.kind, sceneMap.seed, sceneMap.plan) : null),
     [sceneMap],
   );
+  const theme = useTheme(map, s.scene, s.name);
   const turn = currentTurn(s);
   const waiting = waitingOn(s, snap.thinking);
   const lastNarration = [...events].reverse().find((e) => e.type === "narration");
@@ -182,7 +185,10 @@ function TvTable({ meta }: { meta: TableMeta }) {
           : "";
 
   return (
-    <div className={`tv tv3d${map ? "" : " no-map"}`}>
+    <div
+      className={`tv tv3d${map ? "" : " no-map"}${s.combat ? " fighting" : ""}`}
+      style={{ "--accent": theme.accent } as React.CSSProperties}
+    >
       <div className="tv3d-stage">
         {map ? (
           <Board
@@ -194,6 +200,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
             onMove={() => {}}
             fit
             insets={insets}
+            mood={lastNarration?.type === "narration" ? lastNarration.mood : undefined}
           />
         ) : (
           <div className="tv-scene-card">
@@ -205,6 +212,8 @@ function TvTable({ meta }: { meta: TableMeta }) {
           </div>
         )}
       </div>
+      <div className="tv3d-edge" aria-hidden="true" />
+      <Moments state={s} />
       <Captions className="on-stage" />
 
       <header className="tv3d-title">
@@ -250,12 +259,12 @@ function TvTable({ meta }: { meta: TableMeta }) {
             aria-pressed={settings.narrate}
           >
             {!settings.narrate
-              ? "Narrator off"
+              ? "Voice off"
               : voice.state === "loading"
-                ? `Voice loading ${voice.progress}%`
+                ? `Voice ${voice.progress}%`
                 : voice.state === "failed"
-                  ? "Voice unavailable"
-                  : "Narrator on"}
+                  ? "No voice"
+                  : "Voice on"}
           </button>
           <button
             className="btn small ghost"
@@ -263,6 +272,17 @@ function TvTable({ meta }: { meta: TableMeta }) {
             aria-pressed={settings.ambience}
           >
             {settings.ambience ? "Ambience on" : "Ambience off"}
+          </button>
+          <button
+            className="btn small ghost"
+            onClick={() =>
+              settingsStore.set((x) => {
+                const all = Object.keys(SPEEDS) as GameSpeed[];
+                return { ...x, gameSpeed: all[(all.indexOf(x.gameSpeed) + 1) % all.length]! };
+              })
+            }
+          >
+            {SPEEDS[settings.gameSpeed].label} speed
           </button>
           <button
             className="btn small ghost"

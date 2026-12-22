@@ -7,6 +7,7 @@
  * random because the flight is, and they are fair because the rules engine,
  * not the physics, picked the numbers.
  */
+import { pace } from "../state/stores";
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
 import type { ThrownDie } from "../state/dice-theatre";
@@ -356,16 +357,18 @@ export function createDiceStage(canvas: HTMLCanvasElement): DiceStageHandle {
         scene.add(mesh);
         meshes.push(mesh);
       });
-      let f = 0;
+      // By the clock, not by the frame, so a slow screen doesn't mean slow dice
+      const start = performance.now();
+      const rate = 72 * pace();
       const tick = () => {
+        const f = Math.floor(((performance.now() - start) / 1000) * rate);
         const frame = flight.frames[Math.min(f, flight.frames.length - 1)]!;
         frame.forEach((st, i) => {
           meshes[i]!.position.set(st.p.x, st.p.y, st.p.z);
           meshes[i]!.quaternion.set(st.q.x, st.q.y, st.q.z, st.q.w);
         });
         renderer.render(scene, camera);
-        f++;
-        if (f < flight.frames.length + 40) raf = requestAnimationFrame(tick);
+        if (f < flight.frames.length + 36) raf = requestAnimationFrame(tick);
         else resolve();
       };
       tick();

@@ -143,7 +143,7 @@ export function createGameServer(opts: ServerOptions) {
       store: files.events(id),
       sheets: () => entry.meta.heroes.map((h) => deriveSheet(h, rules)),
       book: () => book,
-      beat: 1100,
+      beat: 1700,
       onThinking: (thinking) => broadcast(entry, { type: "dm", thinking }),
     });
     const entry: Live = { meta, table, sockets: new Set(), lastNudge: null, lastActor: null };

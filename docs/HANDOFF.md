@@ -1,5 +1,11 @@
 # Handoff
 
+## 2026-12-22: Diorama, themes and piece motion (Claude)
+
+- See DECISIONS. New: `apps/web/src/components/board3d/{Diorama.tsx,theme,fx,piece,sounds,stage}`, `Moments.tsx`, `SpeedPicker.tsx`, `gameSpeed` in `state/stores.ts`.
+- Checked in headless Chromium with software rendering, so frame rate on a real phone is untested. If it is slow, lower the pixel ratio, shadows and torch lights of the `"above"` view first.
+- Next: more foe models, doors and props per theme, a camera move on arrival.
+
 ## 2026-12-22: Playability overhaul (Claude)
 
 - See DECISIONS for the audit. New: `packages/dm/src/{board,combat,explore}.ts`, `TopBoard.tsx`, a rewritten `Controller.tsx`, `kokoro.worker.ts`, `act` on `GameTable`, the server and the peer host.

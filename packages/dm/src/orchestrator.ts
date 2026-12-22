@@ -160,7 +160,7 @@ export interface TableOptions {
   /** Max steps in a row without player input (foes' turns chain). */
   maxChain?: number;
   /** Pause after each foe's turn, in ms, so people can follow the blows. */
-  beat?: number;
+  beat?: number | (() => number);
   /** Told when a DM that takes its time (a language model) starts and stops thinking. */
   onThinking?: (thinking: boolean) => void;
   /** The adventure book this table plays, if any. */
@@ -254,8 +254,9 @@ export class GameTable {
         if (!step?.length) break;
         await this.append(step);
         // Only between foes: a player who is up never waits.
-        if (this.opts.beat && currentTurn(this.state)?.kind === "monster")
-          await new Promise((r) => setTimeout(r, this.opts.beat));
+        const { beat } = this.opts;
+        if (beat && currentTurn(this.state)?.kind === "monster")
+          await new Promise((r) => setTimeout(r, typeof beat === "function" ? beat() : beat));
       }
     } finally {
       this.think(false);

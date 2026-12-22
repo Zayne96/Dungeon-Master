@@ -58,6 +58,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 
 - ✅ 3D tabletop (three.js, KayKit CC0 models): animated miniatures that walk, swing and fall; torchlight, shadows and fog of war
 - ✅ Phone controller on one screen: a top-down board with the actions that make sense now under it, odds on every attack, spells, items and a tip each turn
+- ✅ The phone board is a themed 3D diorama; pieces hop, wobble, lunge and topple; title cards for places and fights; a game speed setting
 - ✅ Full fights in code: action, bonus action and movement per turn; foes move, choose targets and make opportunity attacks
 - ✅ Ask the DM: recaps, hints and rules answers
 - ✅ Claude as the DM on the link with your own key (optional)

@@ -1,3 +1,4 @@
+import { SpeedPicker } from "../components/SpeedPicker";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { KOKORO_VOICES, kokoroStatus, loadKokoro } from "../state/kokoro";
 import { parsePack, type PackIssue } from "@dnd/content";
@@ -197,6 +198,15 @@ export function Library() {
             onChange={(e) => settingsStore.set({ ...settings, reducedMotion: e.target.checked })}
           />
           Reduce motion (no page turns, ink bleeds or tumbling dice)
+        </label>
+        <SpeedPicker />
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={settings.boardSounds}
+            onChange={(e) => settingsStore.set({ ...settings, boardSounds: e.target.checked })}
+          />{" "}
+          Sounds of the pieces on the board
         </label>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: "0.6rem" }}>
           <input

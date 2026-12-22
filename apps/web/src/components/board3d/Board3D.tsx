@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findPath, isDifficult, tileAt, visibleFrom, type GameMap, type Pt } from "@dnd/mapgen";
 import { Board, boardPositions, SIGHT, visibleSet } from "../Board";
-import { BoardEngine, type MiniSpec } from "./engine";
-import { foeModel, heroModel } from "./assets";
+import { BoardEngine } from "./engine";
+import { useStage, useTheme } from "./stage";
 import { reachable } from "./logic";
 
 type Insets = { top: number; right: number; bottom: number; left: number };
-type Props = Parameters<typeof Board>[0] & { insets?: Insets };
+type Props = Parameters<typeof Board>[0] & {
+  insets?: Insets;
+  /** The mood of the Dungeon Master's latest words. */
+  mood?: string | undefined;
+};
 
 /** Is WebGL there at all? Old or locked-down browsers get the flat board. */
-function webglOk() {
+export function webglOk() {
   try {
     const c = document.createElement("canvas");
     return Boolean(c.getContext("webgl2") ?? c.getContext("webgl"));
@@ -22,13 +26,11 @@ export function Board3D(props: Props) {
   const [ok] = useState(webglOk);
   const [failed, setFailed] = useState(false);
   if (!ok || failed) {
-    const { insets: _insets, ...flat } = props;
+    const { insets: _insets, mood: _mood, ...flat } = props;
     return <Board {...flat} />;
   }
   return <Board3DInner {...props} onFail={() => setFailed(true)} />;
 }
-
-const BIG = /ogre|troll|owlbear|giant|bear|dragon|sentinel|elemental|wolf/;
 
 /** The part of the map worth showing: everything explored plus a margin. */
 function framing(map: GameMap, explored: Set<string>, tokens: Pt[], minW: number, minH: number) {
@@ -69,6 +71,7 @@ function Board3DInner({
   compact = false,
   fit = false,
   insets,
+  mood,
   onFail,
 }: Props & { onFail: () => void }) {
   const host = useRef<HTMLDivElement>(null);
@@ -86,7 +89,7 @@ function Board3DInner({
     selected && movable.includes(selected)
       ? selected
       : (movable.find((id) => state.party[id]) ?? null);
-  const turnId = state.combat ? (state.combat.order[state.combat.turn]?.id ?? null) : null;
+  const theme = useTheme(map, state.scene, state.name);
 
   // Start and stop the engine with the component
   useEffect(() => {
@@ -117,67 +120,26 @@ function Board3DInner({
     const e = engine.current;
     if (!e) return;
     setLoading(true);
-    e.setMap(map).then(
+    e.setMap(map, theme).then(
       () => setLoading(false),
       () => onFail(),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map]);
+  }, [map, theme]);
 
-  useEffect(() => {
-    engine.current?.setLook({ explored, visible });
-  }, [explored, visible, loading]);
-
-  // Miniatures
-  useEffect(() => {
-    const e = engine.current;
-    if (!e || loading) return;
-    e.setCombat(Boolean(state.combat));
-    const specs: MiniSpec[] = Object.entries(pos).map(([id, p]) => {
-      const c = state.party[id] ?? state.monsters[id]!;
-      const hero = Boolean(state.party[id]);
-      const h = heroes.find((x) => x.id === id);
-      const foe = foeModel(c.monsterId ?? c.name.toLowerCase());
-      const big = !hero && BIG.test(c.monsterId ?? c.name.toLowerCase());
-      return {
-        id,
-        name: c.name,
-        model: hero ? heroModel(h?.classId ?? "fighter") : foe.model,
-        ...(hero || !foe.tint ? {} : { tint: foe.tint }),
-        ...(big ? { scale: /dragon|giant/.test(c.monsterId ?? "") ? 1.6 : 1.3 } : {}),
-        hero,
-        hp: c.hp.current,
-        maxHp: c.hp.max,
-        at: p,
-        shown: hero || visible.has(`${p.x},${p.y}`),
-      };
-    });
-    void e.setMinis(specs);
-  }, [pos, state.party, state.monsters, state.combat, heroes, visible, loading]);
-
-  // Who acts: attacks show as a swing toward the target
-  const lastStory = state.story[state.story.length - 1];
-  useEffect(() => {
-    const e = engine.current;
-    if (
-      !e ||
-      !lastStory ||
-      lastStory.kind !== "roll" ||
-      !/attack|hits|misses/i.test(lastStory.text)
-    )
-      return;
-    const all = { ...state.party, ...state.monsters };
-    const by = Object.values(all).find((c) => c.name === lastStory.speaker);
-    const target = Object.values(all).find(
-      (c) => c.id !== by?.id && lastStory.text.includes(c.name),
-    );
-    if (by && target) e.attack(by.id, target.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastStory?.id]);
-
-  useEffect(() => {
-    engine.current?.setRings(turnId, active);
-  }, [turnId, active]);
+  useStage({
+    engine,
+    loading,
+    state,
+    heroes,
+    pos,
+    visible,
+    explored,
+    mood,
+    map,
+    sounds: true,
+    active: movable.length ? active : null,
+  });
 
   // Camera framing
   const focus = active

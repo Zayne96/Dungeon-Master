@@ -39,6 +39,7 @@ import {
   packStore,
   saveCharacter,
   settingsStore,
+  pace,
 } from "./stores";
 import { defaultRuleset } from "@dnd/content";
 
@@ -224,7 +225,7 @@ function heroesFor(meta: TableMeta): Character[] {
 }
 
 /** Long enough to follow each foe's blow, short enough not to wait for it. */
-const FOE_BEAT = 1100;
+const FOE_BEAT = 1700;
 
 const why = async (p: Promise<unknown>): Promise<string | null> => {
   try {
@@ -249,7 +250,7 @@ export class LocalClient extends BaseClient {
       store: new LocalStore(eventsKey(meta.id)),
       sheets: () => this.heroes().map((h) => deriveSheet(h, rules)),
       book: () => (meta.bookId ? bookFor(meta.bookId) : undefined),
-      beat: FOE_BEAT,
+      beat: () => Math.max(120, FOE_BEAT / pace()),
       onThinking: (thinking) => this.onThinking(thinking),
     });
     this.table.subscribe(() => this.set({ events: this.table.events, state: this.table.state }));

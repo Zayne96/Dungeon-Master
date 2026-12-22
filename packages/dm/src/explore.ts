@@ -112,7 +112,7 @@ export const MILL: BookBrief = {
 
 /** Words in a DM's notes that give the game away: rules, page references, plans. */
 const DM_ONLY =
-  /\b(the characters?|the party|the players?|DC \d+|check|saving throw|hit points|appendix|chapter \d|page \d+|initiative|NPC|stat block|XP|secret\w*|actually|in truth|unbeknownst|if the|hides?|hidden|disguised?|fake|false|really|pass(?:es)? off|pretends?|knows exactly|(?:don't|doesn't|do not) (?:understand|know))\b/i;
+  /\b(the characters?|the party|the players?|DC \d+|checks?|saving throws?|hit points|appendix|chapter \d|page \d+|initiative|NPC|stat block|XP|secret\w*|actually|in truth|unbeknownst|if the|hides?|hidden|disguised?|fake|false|really|pass(?:es)? off|pretends?|knows exactly|(?:don't|doesn't|do not) (?:understand|know))\b/i;
 
 const sentences = (text: string) => text.match(/[^.!?]+(?:[.!?]+["”’]*\s*|$)/g) ?? [];
 

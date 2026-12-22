@@ -29,7 +29,21 @@ export const settingsStore = createPersistedStore("dd.settings.v1", {
   ambienceVolume: 0.45,
   /** Throw physically simulated 3D dice for rolls. */
   dice3d: true,
+  /** How fast pieces, dice and words play out. */
+  gameSpeed: "normal" as GameSpeed,
+  /** Knocks and blows on the board. */
+  boardSounds: true,
 });
+
+export type GameSpeed = "relaxed" | "normal" | "quick" | "instant";
+export const SPEEDS: Record<GameSpeed, { label: string; rate: number }> = {
+  relaxed: { label: "Relaxed", rate: 0.65 },
+  normal: { label: "Normal", rate: 1 },
+  quick: { label: "Quick", rate: 1.8 },
+  instant: { label: "Instant", rate: 20 },
+};
+/** Animation speed as a multiplier: divide waits by it, multiply time by it. */
+export const pace = () => (SPEEDS[settingsStore.get().gameSpeed] ?? SPEEDS.normal).rate;
 
 /**
  * A Claude API key, for tables this device runs. It stays in this browser and
