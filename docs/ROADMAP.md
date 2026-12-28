@@ -52,6 +52,7 @@ Status key: ✅ done · 🚧 in progress · ⏳ next · 💡 idea
 - Class features past level 3, subclass choice, level-up flow and feats
 - Utility spells outside combat are still told to the DM in words
 - Counterspell and other reactions beyond opportunity attacks, Shield, Uncanny Dodge and Guard are not played
+- Phones on another network than the TV rely on PeerJS's free relay; a relay of our own is not set up
 - One shared table log; no accounts (anyone on the network with the code can play)
 
 ## Extras beyond the brief

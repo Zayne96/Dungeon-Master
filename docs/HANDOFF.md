@@ -1,5 +1,12 @@
 # Handoff
 
+## 2026-12-28: Players could not join (Claude)
+
+- See DECISIONS. Rewritten: `apps/web/src/state/p2p.ts`. The join form is now always on the Play page, and phones say what is wrong and offer "Try again".
+- Reproduced first: with 60 heroes in the TV's closet no phone could join. After the fix, eight phones join one by one or all at once, and phones survive a TV reload, a long story (140 KB), a broker outage and a replaced TV tab, in headless Chromium with a local broker.
+- Not checked: the public PeerJS broker and relay, iOS Safari, and phones on another network than the TV. The sandbox can't reach any of them.
+- To test: make the closet big. An empty one hides size bugs.
+
 ## 2026-12-22: Fast start, playing together, rolls with stakes (Claude)
 
 - See DECISIONS (five entries). New: `packages/dm/src/party.ts`, `ready-heroes.ts`, `PartyPrompts.tsx`, `ReadyHeroes.tsx`, `state/camp.ts`, the `party` move on every client and `POST /api/campaigns/:id/party`.

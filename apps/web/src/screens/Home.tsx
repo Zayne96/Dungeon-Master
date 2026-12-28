@@ -47,11 +47,11 @@ export function Home() {
               with the room code.
             </span>
           </a>
-          <a className="mode-card leather-panel" href={href({ name: "join", code: "" })}>
+          <a className="mode-card mode-join leather-panel" href={href({ name: "join", code: "" })}>
             <span className="mode-icon" aria-hidden="true">
               📱
             </span>
-            <span className="display gilt mode-title">Player controller</span>
+            <span className="display gilt mode-title">Join a table</span>
             <span className="mode-text">
               For your phone. Enter the room code from the board, pick your hero, then act and roll
               from here.
