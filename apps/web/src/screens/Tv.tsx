@@ -54,8 +54,8 @@ function useTvMeta(key: string): { meta?: TableMeta; error?: string } {
           const info = await lookupCode(where, key);
           if (live) setRemote({ meta: spectatorMeta(where, info) });
           return;
-        } catch {
-          /* try the next */
+        } catch (e) {
+          if (live && where === PEER) return setRemote({ error: (e as Error).message });
         }
       }
       if (live) setRemote({ error: "No table with that code" });
@@ -208,12 +208,20 @@ function TvTable({ meta }: { meta: TableMeta }) {
   }, [lastWhisper?.id, events.length > 0]);
   const asked = Object.values(s.pendingChecks)[0];
 
+  // The code on screen is no use while phones can't get through: say so
+  const hostTrouble = !snap.connected && snap.error && (
+    <div className="tv-host-trouble" role="alert">
+      {snap.error}
+    </div>
+  );
+
   if (s.gathering)
     return (
       <div
         className="tv tv3d tv-gather"
         style={{ "--accent": theme.accent } as React.CSSProperties}
       >
+        {hostTrouble}
         <div className="tv3d-stage">
           {map && (
             <Board
@@ -331,6 +339,7 @@ function TvTable({ meta }: { meta: TableMeta }) {
         </div>
       )}
 
+      {hostTrouble}
       <div className="tv3d-tools">
         {turnChip && (
           <span className="tv3d-turn">

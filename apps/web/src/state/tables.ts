@@ -30,7 +30,7 @@ import {
   type HeroAction,
   type PartyMove,
 } from "@dnd/dm";
-import { PEER, PeerHost, PeerLink, askHost, newRoomCode } from "./p2p";
+import { PEER, PeerHost, PeerLink, TROUBLE, askHost, newRoomCode, type Trouble } from "./p2p";
 import { idbDelete, idbGet, idbSet } from "./idb";
 import { playDice, recordingFaces } from "./dice-theatre";
 import {
@@ -357,9 +357,9 @@ export class HostClient extends LocalClient {
         connected: st === "open" || st === "starting",
         error:
           st === "taken"
-            ? "Another table is using this room code. Start a new table to get a fresh code."
+            ? "This room code is still in use, perhaps by another tab on this computer. Close that tab. This page keeps trying."
             : st === "offline"
-              ? "Phones can't reach this table right now (no internet?). Retrying…"
+              ? "New phones can't join right now (no internet?). Anyone already here can keep playing. Retrying…"
               : null,
       });
     this.host.onStatus(this.host.status);
@@ -549,8 +549,21 @@ export class RemoteClient extends BaseClient {
   private connect() {
     if (this.meta.server === PEER) {
       this.link = new PeerLink(this.meta.code!, {
-        open: () => this.set({ connected: true, error: null }),
+        open: () => {
+          this.retry = 0;
+          this.set({ connected: true, error: null });
+        },
         close: () => this.set({ connected: false }),
+        // One failed try is a blip; after that the player should know what to do.
+        trouble: (why) => {
+          if (++this.retry < 2) return;
+          const been = this.snap.events.length > 0 && (why === "no-table" || why === "no-path");
+          this.set({
+            error: been
+              ? "Lost touch with the table. Is the game still open on the TV? Reconnecting…"
+              : TROUBLE[why],
+          });
+        },
         message: (m) => this.onMessage(m as Parameters<RemoteClient["onMessage"]>[0]),
       });
       return;
@@ -863,8 +876,13 @@ export async function shareCloset(info: RemoteTableInfo, mine: Character[]): Pro
 }
 
 /** Looks up a room code on the game server. */
-export async function lookupCode(server: string, code: string): Promise<RemoteTableInfo> {
-  if (server === PEER) return askHost<RemoteTableInfo>(code.trim().toUpperCase(), "info");
+export async function lookupCode(
+  server: string,
+  code: string,
+  onTrouble?: (why: Trouble) => void,
+): Promise<RemoteTableInfo> {
+  if (server === PEER)
+    return askHost<RemoteTableInfo>(code.trim().toUpperCase(), "info", undefined, onTrouble);
   const res = await fetch(`${server}/api/join/${encodeURIComponent(code.trim().toUpperCase())}`);
   if (!res.ok)
     throw new Error(

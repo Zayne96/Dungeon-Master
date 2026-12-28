@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import type { Character } from "@dnd/rules-engine";
 import { defaultRuleset, type ContentPack } from "@dnd/content";
 import { createPersistedStore } from "./persist";
@@ -74,9 +73,18 @@ export interface TableMeta {
 
 export const tableStore = createPersistedStore<TableMeta[]>("dd.tables.v1", []);
 
+/**
+ * One rule set for the whole app. A table's client belongs to its rule set, so
+ * a second copy would close the table's host and open another in its place.
+ */
+let built: { packs: ContentPack[]; rules: ReturnType<typeof defaultRuleset> } | null = null;
+export function rulesFor(packs: ContentPack[]) {
+  if (built?.packs !== packs) built = { packs, rules: defaultRuleset(packs) };
+  return built.rules;
+}
+
 export function useRuleset() {
-  const packs = packStore.use();
-  return useMemo(() => defaultRuleset(packs), [packs]);
+  return rulesFor(packStore.use());
 }
 
 export function saveCharacter(c: Character) {

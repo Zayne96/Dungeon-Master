@@ -16,6 +16,13 @@ import { hydrateStores } from "./state/persist";
 import { keepData } from "./state/idb";
 
 registerServiceWorker();
+// A page opened before an update asks for files that are gone. Load the new version, once.
+window.addEventListener("vite:preloadError", () => {
+  const last = Number(sessionStorage.getItem("dd.reloaded") ?? 0);
+  if (Date.now() - last < 60_000) return;
+  sessionStorage.setItem("dd.reloaded", String(Date.now()));
+  location.reload();
+});
 keepData();
 
 // Like an app, not a web page: no pinch or double-tap zoom (iOS ignores the viewport's say).

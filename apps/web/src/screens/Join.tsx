@@ -21,7 +21,7 @@ import {
   useGameServer,
   type RemoteTableInfo,
 } from "../state/tables";
-import { PEER } from "../state/p2p";
+import { PEER, TROUBLE } from "../state/p2p";
 
 /** `hero` was just made for this table: they sit down as soon as it is found. */
 export function Join({ code: initial, hero }: { code: string; hero?: string | undefined }) {
@@ -38,21 +38,29 @@ export function Join({ code: initial, hero }: { code: string; hero?: string | un
   /** Where the table lives: the game server, or a host device (PEER). */
   const [via, setVia] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
+  /** What is in the way so far, while the search goes on. */
+  const [hitch, setHitch] = useState<string | null>(null);
+  /** Counts "Try again". */
+  const [tries, setTries] = useState(0);
+  /** What went wrong taking a seat; shown next to that button. */
+  const [seatError, setSeatError] = useState<string | null>(null);
   /** Heroes in the host's closet that this phone does not have yet. */
   const [closet, setCloset] = useState<Character[]>([]);
 
   useEffect(() => {
     setInfo(null);
     setError(null);
+    setHitch(null);
     setVia(null);
     if (!server.checked || code.length !== 4) return;
     let live = true;
     setLooking(true);
     (async () => {
       // The game server first, when there is one; then a host device with that code.
+      let why = "No table with that code. Is the game still open on the TV?";
       for (const where of [server.url, PEER].filter((x): x is string => Boolean(x))) {
         try {
-          const i = await lookupCode(where, code);
+          const i = await lookupCode(where, code, (t) => live && setHitch(TROUBLE[t]));
           if (!live) return;
           const seat = seatFor(where, i.id);
           // Already seated here: straight back to the table.
@@ -66,16 +74,17 @@ export function Join({ code: initial, hero }: { code: string; hero?: string | un
             if (live) setCloset(all);
           }
           return;
-        } catch {
-          /* not there: try the next */
+        } catch (e) {
+          // Not there: try the next. The host device knows best what is wrong.
+          if (where === PEER) why = (e as Error).message;
         }
       }
-      if (live) setError("No table with that code. Is the host's page still open on the TV?");
+      if (live) setError(why);
     })().finally(() => live && setLooking(false));
     return () => {
       live = false;
     };
-  }, [server.checked, server.url, code]);
+  }, [server.checked, server.url, code, tries]);
 
   const extra = closet.filter((c) => !heroes.some((h) => h.id === c.id));
   const everyone = [...heroes, ...extra];
@@ -85,7 +94,7 @@ export function Join({ code: initial, hero }: { code: string; hero?: string | un
   async function sit(ids = chosen) {
     if (!via || !info) return;
     setBusy(true);
-    setError(null);
+    setSeatError(null);
     try {
       // Heroes picked from the closet come to this phone too, for their sheets.
       for (const h of extra) if (ids.includes(h.id)) saveCharacter(h);
@@ -95,7 +104,7 @@ export function Join({ code: initial, hero }: { code: string; hero?: string | un
       const meta = await joinTable(via, info, fresh ? [...mine, fresh] : mine);
       navigate({ name: "table", id: meta.id });
     } catch (e) {
-      setError((e as Error).message);
+      setSeatError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -139,10 +148,18 @@ export function Join({ code: initial, hero }: { code: string; hero?: string | un
               Finding the table…
             </p>
           )}
-          {error && (
-            <p className="tag red" style={{ justifySelf: "center" }}>
-              {error}
+          {looking && hitch && !error && (
+            <p className="flavour" style={{ textAlign: "center", margin: 0 }}>
+              {hitch} Still trying…
             </p>
+          )}
+          {error && (
+            <div className="join-trouble" role="alert">
+              <p>{error}</p>
+              <button className="btn primary" onClick={() => setTries((n) => n + 1)}>
+                Try again
+              </button>
+            </div>
           )}
           {info && (
             <>
@@ -190,6 +207,11 @@ export function Join({ code: initial, hero }: { code: string; hero?: string | un
                 straight back here.
               </p>
               <div className="join-sit">
+                {seatError && (
+                  <div className="join-trouble" role="alert">
+                    <p>{seatError}</p>
+                  </div>
+                )}
                 <motion.button
                   className="btn primary"
                   disabled={busy || (chosen.length === 0 && !ready)}

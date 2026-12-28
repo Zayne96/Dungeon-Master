@@ -3360,3 +3360,41 @@ body {
     padding: 16px;
   }
 }
+
+.join-trouble {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--blood);
+  border-radius: 10px;
+  background: var(--parchment-50);
+  color: var(--blood);
+  text-align: center;
+}
+.join-trouble p {
+  margin: 0;
+  text-wrap: balance;
+}
+.join-sit .join-trouble {
+  width: 100%;
+}
+.tv-host-trouble {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  z-index: 6;
+  max-width: 60vw;
+  padding: 12px 20px;
+  border-radius: 10px;
+  color: var(--parchment-50);
+  background: var(--blood);
+  text-align: center;
+  transform: translateX(-50%);
+}
+/* On a phone, joining the table on the TV is what most people came for. */
+@media (max-width: 700px) {
+  .mode-join {
+    order: -1;
+  }
+}

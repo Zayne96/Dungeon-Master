@@ -136,6 +136,38 @@ export function Tables({ board = false }: { board?: boolean }) {
 
   return (
     <div style={{ display: "grid", gap: "2rem" }}>
+      {!board && (
+        <Frame>
+          <h2 className="display" style={{ textAlign: "center" }}>
+            Join a table
+          </h2>
+          <Divider />
+          <form
+            className="join-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (code.length === 4) navigate({ name: "join", code });
+            }}
+          >
+            <input
+              className="ink-input room-code-input"
+              aria-label="Room code"
+              placeholder="CODE"
+              value={code}
+              maxLength={4}
+              autoCapitalize="characters"
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
+            />
+            <button className="btn primary" disabled={code.length !== 4}>
+              Join
+            </button>
+          </form>
+          <p className="flavour" style={{ textAlign: "center", marginBottom: 0 }}>
+            Playing with friends? Enter the code from the TV, or scan the square next to it.
+          </p>
+        </Frame>
+      )}
+
       {tables.length > 0 && (
         <Frame>
           <h2 className="display" style={{ textAlign: "center" }}>
@@ -194,41 +226,9 @@ export function Tables({ board = false }: { board?: boolean }) {
         </Frame>
       )}
 
-      {server.url && (
-        <Frame>
-          <h2 className="display" style={{ textAlign: "center" }}>
-            Join a table
-          </h2>
-          <Divider />
-          <form
-            className="join-row"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (code.length === 4) navigate({ name: "join", code });
-            }}
-          >
-            <input
-              className="ink-input room-code-input"
-              aria-label="Room code"
-              placeholder="CODE"
-              value={code}
-              maxLength={4}
-              autoCapitalize="characters"
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
-            />
-            <button className="btn primary" disabled={code.length !== 4}>
-              Join
-            </button>
-          </form>
-          <p className="flavour" style={{ textAlign: "center", marginBottom: 0 }}>
-            Someone else is hosting? Enter the room code from their screen, or scan its QR code.
-          </p>
-        </Frame>
-      )}
-
       <Frame>
         <h2 className="display" style={{ textAlign: "center" }}>
-          {board ? "Start the board" : "Begin an adventure"}
+          {board ? "Start the board" : "Or begin one on this device"}
         </h2>
         {board && (
           <p className="flavour" style={{ textAlign: "center" }}>
