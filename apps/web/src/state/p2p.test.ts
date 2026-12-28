@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Joiner, split } from "./p2p";
+import { packStore, rulesFor } from "./stores";
 
 /** PeerJS refuses JSON messages of this many bytes or more. */
 const LIMIT = 16300;
@@ -33,4 +34,10 @@ describe("messages between the phones and the TV", () => {
       for (const part of split({ t: "push", msg: "龍".repeat(n) }))
         expect(bytes(part)).toBeLessThan(LIMIT);
   });
+});
+
+it("every screen shares one rule set, so a table keeps one host", () => {
+  const packs = packStore.get();
+  expect(rulesFor(packs)).toBe(rulesFor(packs));
+  expect(rulesFor([...packs])).not.toBe(rulesFor([]));
 });

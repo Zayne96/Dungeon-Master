@@ -32,10 +32,12 @@ function options(): PeerOptions {
 
 const LIBRARY_LOST = "The game could not load. Reload this page.";
 
-async function newPeer(id?: string, token?: string): Promise<Peer> {
+/** Null when `wanted` says no by the time the library is here: then nothing is opened at all. */
+async function newPeer(wanted: () => boolean, id?: string, token?: string): Promise<Peer | null> {
   const { Peer } = await import("peerjs").catch(() => {
     throw new Error(LIBRARY_LOST);
   });
+  if (!wanted()) return null;
   const o = { ...options(), ...(token ? { token } : {}) };
   return id ? new Peer(id, o) : new Peer(o);
 }
@@ -152,26 +154,33 @@ export class PeerHost {
     if (this.closed || this.peer?.open) return;
     if (this.held && this.peer && !this.peer.destroyed && this.peer.disconnected) {
       this.peer.reconnect();
-      return;
+      return this.later(8000);
     }
     await this.start();
   }
 
   private async start() {
     if (this.closed) return;
-    this.peer?.destroy();
-    let peer: Peer;
+    clearTimeout(this.timer);
+    if (this.peer && !this.peer.destroyed) {
+      // The broker must see the old line close first, or it takes the new one for the old.
+      this.peer.destroy();
+      return this.later(800);
+    }
+    let peer: Peer | null;
     try {
-      peer = await newPeer(peerId(this.code), hostToken(this.code));
+      peer = await newPeer(() => !this.closed, peerId(this.code), hostToken(this.code));
     } catch {
       this.setStatus("offline");
       return this.later(5000);
     }
-    // Closed while the library loaded: don't leave a host nobody can see.
-    if (this.closed) return peer.destroy();
+    if (!peer) return;
     this.peer = peer;
     this.held = false;
+    // No word from the broker at all: begin again.
+    this.later(8000);
     peer.on("open", () => {
+      clearTimeout(this.timer);
       this.held = true;
       this.retry = 0;
       this.setStatus("open");
@@ -316,13 +325,13 @@ export class PeerLink {
 
     this.peer?.destroy();
     this.peer = null;
-    let peer: Peer;
+    let peer: Peer | null;
     try {
-      peer = await newPeer();
+      peer = await newPeer(current);
     } catch {
       return fail("library");
     }
-    if (!current()) return peer.destroy();
+    if (!peer) return;
     this.peer = peer;
     peer.on("error", (err) => {
       const type = (err as { type?: string }).type;

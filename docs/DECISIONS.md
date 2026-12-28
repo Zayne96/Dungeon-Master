@@ -193,4 +193,6 @@ Players could not join on the live link. PeerJS silently refuses JSON messages o
 
 The rest of the link was made to recover by itself: every attempt has a time limit, a phone pings the host and starts over after 14 seconds of silence or on waking up, one connection is reused for all the steps of joining, a broker outage no longer cuts off phones that are already playing, and a reloaded TV page reclaims its room code with a token kept for that tab. Requests that are safe to repeat are sent again after a drop; things said or rolled are not, so nothing plays twice.
 
+Every screen also built its own rule set, and a table's client belongs to its rule set, so opening the board started a host, closed it and started another. If the first one's line closed last, the broker forgot the table while the TV still showed its code. The rule set is now shared (`rulesFor`), and a host that hears nothing from the broker for 8 seconds starts over.
+
 Phones on another network depend on PeerJS's free TURN relay, which comes with no promise. When a direct path can't be found, the phone says to use the same Wi-Fi. A relay of our own would need an account or a small server, which is Lux's choice.
